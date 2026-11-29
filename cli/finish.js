@@ -114,7 +114,17 @@ export const CLOSING_LINES = {
   kept: "This session is finished. Close this worktree with cmd+shift+w when you're ready.",
   auto: "This session is finished. This worktree closes once this message is shown.",
   outsideHerdr: "This session is finished. Close this worktree with cmd+shift+w.",
+  mainCheckout: "This session is finished.",
 };
+
+// A linked worktree keeps its own git folder apart from the repository's shared one.
+export async function inLinkedWorktree(cwd) {
+  const [gitDir, commonDir] = await Promise.all([
+    git(cwd, "rev-parse", "--path-format=absolute", "--git-dir"),
+    git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"),
+  ]);
+  return gitDir.ok && commonDir.ok && gitDir.out !== commonDir.out;
+}
 
 export const finishedBlock = (id, result, closingLine) =>
   ["---", "", `## ✅ Session finished: ${id}`, "", result, "", `**${closingLine}**`].join("\n");
@@ -130,10 +140,23 @@ function closeQuestion({ canceled, discarded, pullRequestOpen }) {
   return `${whatHappened} Would you like to close this worktree? You can also close it later with cmd+shift+w.`;
 }
 
-// What the session ends with. `close` is the close setting, or null outside Herdr; `onlyBlock`: nobody reads the
-// final message before the space closes, so nothing goes above the block.
-export function finishInstructions({ id, result, close, onlyBlock, canceled, discarded, pullRequestOpen }) {
-  const closingLine = close ? CLOSING_LINES[close] : CLOSING_LINES.outsideHerdr;
+// What the session ends with. `close` is the close setting, or null outside Herdr or outside a linked worktree;
+// `onlyBlock`: nobody reads the final message before the space closes, so nothing goes above the block.
+export function finishInstructions({
+  id,
+  result,
+  close,
+  inWorktree = true,
+  onlyBlock,
+  canceled,
+  discarded,
+  pullRequestOpen,
+}) {
+  const closingLine = !inWorktree
+    ? CLOSING_LINES.mainCheckout
+    : close
+      ? CLOSING_LINES[close]
+      : CLOSING_LINES.outsideHerdr;
   const block = finishedBlock(id, result, closingLine);
   const lead = onlyBlock
     ? "Your final message is only this block, with no summary above it:"
