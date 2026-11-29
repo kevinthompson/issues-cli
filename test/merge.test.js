@@ -143,6 +143,63 @@ describe("mergeIssue", () => {
   }
 });
 
+describe("mergeIssue with the branch checked out in the main checkout", () => {
+  // A repository whose main checkout is on `feature`, holding one commit main lacks, with no linked worktree.
+  function setUpInMain(t) {
+    const folder = temporaryFolder(t);
+    const repository = createRepository(folder);
+    git(repository, "switch", "-q", "-c", "feature");
+    commitFile(repository, "feature.txt", "work\n");
+    const updates = [];
+    const tracker = { update: async (issue, fields) => void updates.push({ id: issue.id, ...fields }) };
+    stubHerdr(t, { setShared: () => null });
+    return {
+      repository,
+      tracker,
+      updates,
+      issue: { id: "#7", branch: "feature" },
+      project: { root: repository, on: null },
+    };
+  }
+
+  test("switches the main checkout to main, merges the branch and marks the issue done", async (t) => {
+    const { repository, tracker, updates, issue, project } = setUpInMain(t);
+
+    assert.deepEqual(await mergeIssue(issue, tracker, project), {
+      mainBranch: "main",
+      pushed: false,
+      needsVerifying: false,
+    });
+
+    assert.equal(git(repository, "branch", "--show-current"), "main");
+    assert.equal(git(repository, "rev-list", "--count", "main..feature"), "0");
+    assert.deepEqual(updates, [{ id: "#7", status: "done" }]);
+  });
+
+  test("checkMerge passes it without leaving the branch", async (t) => {
+    const { repository, issue, project } = setUpInMain(t);
+    assert.equal((await checkMerge(issue, project)).branch, "main");
+    assert.equal(git(repository, "branch", "--show-current"), "feature");
+  });
+
+  test("refuses uncommitted changes to tracked files, staying on the branch", async (t) => {
+    const setup = setUpInMain(t);
+    writeFileSync(join(setup.repository, "README"), "edited\n");
+    await assertRefuses(setup, /main checkout .* has uncommitted changes/);
+    assert.equal(git(setup.repository, "branch", "--show-current"), "feature");
+  });
+
+  test("refuses a conflicting merge, returning the main checkout to the branch", async (t) => {
+    const setup = setUpInMain(t);
+    commitFile(setup.repository, "README", "from the branch\n");
+    git(setup.repository, "switch", "-q", "main");
+    commitFile(setup.repository, "README", "from main\n");
+    git(setup.repository, "switch", "-q", "feature");
+    await assertRefuses(setup, /doesn't merge cleanly into main, so nothing was merged: README/);
+    assert.equal(git(setup.repository, "branch", "--show-current"), "feature");
+  });
+});
+
 describe("mergeIssue with pushAfterMerge", () => {
   // setUp's repository with main tracking a bare remote, and an entry holding `entry`.
   function setUpWithRemote(t, entry) {

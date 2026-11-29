@@ -1,6 +1,7 @@
 // Merges an issue's branch into main in the repository's main checkout and marks the issue done, for repositories
 // whose approved work merges locally (onApproval "merge"). `issues merge` and the issue view's Merge button both run
-// mergeIssue, which changes nothing and throws a MergeRefusal saying why when the merge can't go cleanly. With
+// mergeIssue, which changes nothing and throws a MergeRefusal saying why when the merge can't go cleanly. When the
+// main checkout itself has the issue's branch checked out, it switches it to main first, and back if the merge fails. With
 // pushAfterMerge, it then pushes main to the remote main tracks. When main moved on, so the merged tree differs from
 // the branch's, mergeIssue stops after the merge: the issue stays open and main unpushed until main is verified and
 // `issues merge --verified` runs finishVerifiedMerge. Once the merge is made it stays, and a failure to mark the
@@ -65,11 +66,23 @@ export async function canOfferMerge(branch, project) {
   return (await commitsMainLacks(main, branch, project.on)) > 0;
 }
 
-// Checks every reason not to merge before changing anything; returns the main checkout, { path, branch }.
+/**
+ * @param {string} path
+ * @param {string | null | undefined} on
+ */
+async function localMainBranch(path, on) {
+  for (const branch of MAIN_BRANCHES)
+    if ((await git(path, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], on)).ok) return branch;
+  return null;
+}
+
+// Checks every reason not to merge before changing anything; returns the main checkout as { path, branch }, where
+// branch is the main branch to merge into, and switchFrom is the issue's branch when the main checkout has it
+// checked out, so the merge first switches it to main.
 /**
  * @param {string} branch
  * @param {Project} project
- * @returns {Promise<Checkout>}
+ * @returns {Promise<Checkout & { switchFrom?: string }>}
  */
 async function mergeableMain(branch, project) {
   const { on } = project;
@@ -77,8 +90,13 @@ async function mergeableMain(branch, project) {
   if (onApproval === "pull-request") {
     throw new MergeRefusal(`This repository merges through pull requests: merge ${branch}'s pull request instead.`);
   }
-  const [main, ...linked] = await checkouts(project.root, on);
-  if (!main) throw new MergeRefusal("Could not list the repository's checkouts.");
+  const [checkedOut, ...linked] = await checkouts(project.root, on);
+  if (!checkedOut) throw new MergeRefusal("Could not list the repository's checkouts.");
+  const onIssueBranch = checkedOut.branch === branch;
+  const main = onIssueBranch
+    ? { path: checkedOut.path, branch: await localMainBranch(checkedOut.path, on), switchFrom: branch }
+    : checkedOut;
+  if (onIssueBranch && !main.branch) throw new MergeRefusal("There is no local main branch to merge into.");
   if (!MAIN_BRANCHES.includes(main.branch)) {
     throw new MergeRefusal(`The main checkout (${main.path}) is on ${main.branch ?? "a detached HEAD"}, not main.`);
   }
@@ -140,12 +158,18 @@ export async function mergeIssue(issue, tracker, project) {
   const { branch } = issue,
     { on } = project;
   const main = await checkMerge(issue, project);
+  if (main.switchFrom) {
+    const switched = await git(main.path, ["switch", "-q", main.branch], on);
+    if (!switched.ok)
+      throw new MergeRefusal(`Could not switch the main checkout to ${main.branch}: ${switched.err.split("\n").pop()}`);
+  }
   const merged = await git(main.path, ["merge", "--no-ff", "--no-edit", "-m", `Merge branch '${branch}'`, branch], on);
   if (!merged.ok) {
     const conflicts = (await git(main.path, ["diff", "--name-only", "--diff-filter=U"], on)).out
       .split("\n")
       .filter(Boolean);
     await git(main.path, ["merge", "--abort"], on);
+    if (main.switchFrom) await git(main.path, ["switch", "-q", main.switchFrom], on);
     throw uncleanMerge(branch, main, conflicts, merged.err);
   }
   const needsVerifying = !(await git(main.path, ["diff", "--quiet", branch, "HEAD"], on)).ok;

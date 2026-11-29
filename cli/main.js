@@ -26,7 +26,7 @@ import {
 import { checkMerge, finishVerifiedMerge, mergeIssue, MergeRefusal } from "../mod/merge.js";
 import { nextIssues } from "../mod/next.js";
 import { openWorktree } from "./worktree.js";
-import { finishedWork, finishInstructions } from "./finish.js";
+import { finishedWork, finishInstructions, inLinkedWorktree } from "./finish.js";
 import {
   bodyHash,
   ChangeRefusal,
@@ -96,8 +96,9 @@ Commands:
                            End a finished issue session: check its worktree is safe to remove (nothing uncommitted, and
                            the branch merged into main or, with onApproval pull-request, pushed with an open pull
                            request whose checks pass when waitForChecks is true), else list what's outstanding, change
-                           nothing and exit 1; then run complete, mark done and, with close ask or auto, close, and
-                           print the final block the session ends with and, with close ask, the question to ask.
+                           nothing and exit 1; then, in a linked worktree, run complete, mark done and, with close ask
+                           or auto, close, and print the final block the session ends with and, with close ask, the
+                           question to ask. In the main checkout, it only checks and prints the block.
                            --canceled: the person canceled the work, so skip the checks; --discarded: the issue ended
                            in a decision recorded in an issue comment and its branch is deliberately not merged, so
                            skip the merged-or-pull-request check but still refuse uncommitted work; --checks-recorded: failing
@@ -115,7 +116,8 @@ Commands:
                            main when pushAfterMerge is true; refuse, changing nothing, when it can't merge cleanly or
                            onApproval is pull-request. When main moved on, so the merged tree differs from the
                            branch's, stop after the merge and print that main needs verifying, leaving the issue open
-                           and main unpushed for merge --verified
+                           and main unpushed for merge --verified. When the main checkout is on the issue's branch,
+                           switch it to main first, and back to the branch if the merge fails
   merge --check <id>       Make every check merge makes, including a trial merge that changes no checkout, and change
                            nothing: exit 0 when merge would go through, else print merge's refusal and exit 1
   merge --verified <id>    Once main is verified after a merge that needed it, mark the issue done, refresh the panels
@@ -366,16 +368,18 @@ async function finish(args) {
       ].join("\n"),
     );
   }
-  const inHerdr = Boolean(await herdrSessionTab());
-  const closeSetting = inHerdr ? (await closeSettings(project)).close : null;
-  if (inHerdr) {
+  // Only a linked worktree has an issue space to hand off and close; the main checkout's space stays.
+  const inWorktree = await inLinkedWorktree(process.cwd());
+  const handsOff = inWorktree && Boolean(await herdrSessionTab());
+  const closeSetting = handsOff ? (await closeSettings(project)).close : null;
+  if (handsOff) {
     await complete([id]);
     await mark(["done", id]);
     await close([id]);
   }
   const onlyBlock = approval === "auto" && closeSetting === "auto" && !discarded;
   console.log(
-    `\n${finishInstructions({ id, result: work.result, close: closeSetting, onlyBlock, canceled, discarded, pullRequestOpen: work.pullRequestOpen })}`,
+    `\n${finishInstructions({ id, result: work.result, close: closeSetting, inWorktree, onlyBlock, canceled, discarded, pullRequestOpen: work.pullRequestOpen })}`,
   );
 }
 

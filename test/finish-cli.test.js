@@ -167,6 +167,18 @@ test("finish outside Herdr runs nothing in Herdr and prints the outside-Herdr cl
   assert.doesNotMatch(out, /AskUserQuestion/);
 });
 
+test("finish in the main checkout runs nothing in Herdr and leaves out closing a worktree", async (t) => {
+  const worktree = inWorktree(t, { onApproval: "merge", close: "auto" });
+  const repository = git(worktree, "worktree", "list", "--porcelain").split("\n")[0].replace("worktree ", "");
+  process.chdir(repository);
+  const calls = stubTools(t);
+  const { code, out } = await run(t, ["finish", "#72"]);
+  assert.equal(code, 0);
+  assert.deepEqual(calls, []);
+  assert.ok(out.includes(`**${CLOSING_LINES.mainCheckout}**`));
+  assert.doesNotMatch(out, /AskUserQuestion|worktree/);
+});
+
 test("finish refuses uncommitted work, changing nothing", async (t) => {
   const worktree = inWorktree(t, { onApproval: "merge" });
   writeFileSync(join(worktree, "draft"), "unsaved\n");
