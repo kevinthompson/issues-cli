@@ -115,7 +115,8 @@ Commands:
                            main when pushAfterMerge is true; refuse, changing nothing, when it can't merge cleanly or
                            onApproval is pull-request. When main moved on, so the merged tree differs from the
                            branch's, stop after the merge and print that main needs verifying, leaving the issue open
-                           and main unpushed for merge --verified
+                           and main unpushed for merge --verified. When the main checkout is on the issue's branch,
+                           switch it to main first, and back to the branch if the merge fails
   merge --check <id>       Make every check merge makes, including a trial merge that changes no checkout, and change
                            nothing: exit 0 when merge would go through, else print merge's refusal and exit 1
   merge --verified <id>    Once main is verified after a merge that needed it, mark the issue done, refresh the panels
