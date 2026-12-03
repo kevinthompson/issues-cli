@@ -149,6 +149,16 @@ test("finish says the final message is only the block when approval and close ar
   assert.match(out, /Your final message is only this block, with no summary above it/);
 });
 
+test("finish with close off hands off without asking the panel to close and prints the kept closing line", async (t) => {
+  inWorktree(t, { onApproval: "merge", close: "off" });
+  const calls = stubTools(t);
+  const { code, out } = await run(t, ["finish", "#72"]);
+  assert.equal(code, 0);
+  assert.deepEqual(calls, HANDOFF_CALLS.slice(0, -1));
+  assert.ok(out.includes(`**${CLOSING_LINES.kept}**`));
+  assert.doesNotMatch(out, /AskUserQuestion/);
+});
+
 test("finish reads the retired close manual as ask", async (t) => {
   inWorktree(t, { onApproval: "merge", close: "manual" });
   stubTools(t);

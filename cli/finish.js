@@ -6,6 +6,7 @@
 // final block and, for close ask, the question to ask. cli/main.js runs the Herdr commands between them.
 import { exec } from "herdr";
 import { MAIN_BRANCHES } from "../mod/worktree.js";
+import { pullRequestChecks } from "../mod/pull-request-checks.js";
 
 async function run(command, args, cwd) {
   const result = await exec(command, args, { cwd }).catch((error) => ({
@@ -34,23 +35,6 @@ async function pullRequestOf(branch, cwd) {
   }
 }
 
-const FAILED_BUCKETS = ["fail", "cancel"];
-
-// gh exits non-zero while checks fail or run, so its JSON is read whatever the exit status.
-async function checksOf(branch, cwd) {
-  const checks = await run("gh", ["pr", "checks", branch, "--json", "name,bucket"], cwd);
-  try {
-    const list = JSON.parse(checks.out);
-    return {
-      failing: list.filter((check) => FAILED_BUCKETS.includes(check.bucket)).map((check) => check.name),
-      pending: list.filter((check) => check.bucket === "pending").map((check) => check.name),
-    };
-  } catch {
-    if (/no checks reported/i.test(checks.err)) return { failing: [], pending: [] };
-    return { error: checks.err || "gh pr checks printed nothing" };
-  }
-}
-
 async function pullRequestState({ id, branch, head, cwd, waitForChecks, checksRecorded }) {
   const pullRequest = await pullRequestOf(branch, cwd);
   if (!pullRequest) return { outstanding: [`${branch} isn't merged into main and has no pull request.`] };
@@ -61,7 +45,7 @@ async function pullRequestState({ id, branch, head, cwd, waitForChecks, checksRe
   const outstanding = [];
   if (pullRequest.headRefOid !== head) outstanding.push(`${branch} has commits its pull request doesn't: push them.`);
   if (waitForChecks) {
-    const checks = await checksOf(branch, cwd);
+    const checks = await pullRequestChecks(branch, { cwd });
     if (checks.error) outstanding.push(`Couldn't read the pull request's checks: ${checks.error}`);
     if (checks.pending?.length)
       outstanding.push(`The pull request's checks are still running: ${checks.pending.join(", ")}.`);
@@ -109,10 +93,12 @@ export async function finishedWork({
   return { ...state, outstanding: [...outstanding, ...state.outstanding] };
 }
 
+const KEPT_LINE = "This session is finished. Close this worktree with cmd+shift+w when you're ready.";
 export const CLOSING_LINES = {
   ask: "This session is finished. This worktree closes once you choose Close it.",
-  kept: "This session is finished. Close this worktree with cmd+shift+w when you're ready.",
+  kept: KEPT_LINE,
   auto: "This session is finished. This worktree closes once this message is shown.",
+  off: KEPT_LINE,
   outsideHerdr: "This session is finished. Close this worktree with cmd+shift+w.",
   mainCheckout: "This session is finished.",
 };
