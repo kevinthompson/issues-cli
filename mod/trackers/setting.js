@@ -33,7 +33,8 @@
 // (worktree-command.js), where <issueId> is the issue's ID; without it, the space opens a plain shell.
 // worktreeCommandTemplate resolves it. close is what a finished /issues:work session does about
 // its worktree: ask asks whether to close it now, mentioning cmd+shift+w, and auto closes it, both with `issues
-// close`, and off leaves it open; closeSettings resolves it, ask without it. The retired manual, which only told the person to press
+// close`, and off leaves it open. The panel follows it too, closing a finished issue space or offering Close in its
+// issue view (finished-spaces.js); closeSettings resolves it, ask without it. The retired manual, which only told the person to press
 // cmd+shift+w, still loads and reads as ask, but isn't saved.
 // name, also optional in any entry, names the space `issues worktree` and the worktree dialog open on the main
 // checkout, which the sidebar nests worktree spaces under; nameSettings resolves it, the repository's name without
