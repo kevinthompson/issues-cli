@@ -17,7 +17,6 @@ import { checkBeads, checkBeadsDatabase, checkBeadsInstalled, initializeBeads } 
 import { isUnstarted, needsNewBranch, STATUSES } from "../mod/issue.js";
 import { issueSpaceName, newIssueSpaceName } from "../mod/space-name.js";
 import { checkMerge, finishVerifiedMerge, mergeIssue, MergeRefusal } from "../mod/merge.js";
-import { nextIssues } from "../mod/next.js";
 import { openWorktree } from "./worktree.js";
 import { finishedWork, finishInstructions } from "./finish.js";
 import {
@@ -52,9 +51,6 @@ Commands:
   scopes [--json]          Print the issue lists the panel can show, default first: each one's ID, label and group,
                            a project's milestones grouped under it
   list [<scope>] [--json]  Print the open issues the panel lists in a scope, or the default one: ID, status and title
-  next <n> [<scope>] [--json]
-                           Print the n highest-ranked issues ready to start, nothing blocking them, in a scope or the
-                           default one: ID and title; fewer when fewer qualify
   finish <id> [--canceled | --discarded] [--checks-recorded]
                            End a finished issue session: check its work is finished (nothing uncommitted, and the
                            branch merged into main or, with onApproval pull-request, pushed with an open pull request
@@ -64,13 +60,12 @@ Commands:
                            in a decision recorded in an issue comment and its branch is deliberately not merged, so
                            skip the merged-or-pull-request check but still refuse uncommitted work; --checks-recorded: failing
                            checks are recorded in an issue comment as not caused by the branch
-  worktree <id> [--name <space name>] [--claude <first message>]
+  worktree <id> [--name <space name>]
                            Open the issue's branch in a worktree, in a new Herdr space named after the issue and
                            marked working, as mark working does: 󰄱 <space name>. An issue in triage, backlog or todo
                            is first marked in progress, as start does; a refused start only warns. The space runs
-                           the repository's worktreeCommand setting, or with --claude, a Claude session given the
-                           first message
-  worktree --branch <branch> [--new] [--name <space name>] [--issue <id>] [--claude <first message>]
+                           the repository's worktreeCommand setting
+  worktree --branch <branch> [--new] [--name <space name>] [--issue <id>]
                            Open a branch in a worktree; --new: it can't be on origin yet, so don't fetch; --issue: the
                            branch is the issue's, so the space runs the repository's worktreeCommand for it
   merge <id>               Merge the issue's branch into main in the main checkout and mark the issue done, then push
@@ -346,18 +341,8 @@ async function list(args) {
   else for (const { id, status, title } of issues) console.log([id, status, title].join("\t"));
 }
 
-async function next(args) {
-  const [count, scopeId, ...extra] = args.filter((arg) => !arg.startsWith("--"));
-  if (!/^[1-9]\d*$/.test(count ?? "") || extra.length)
-    throw new UsageError("next needs a positive number of issues and at most one scope");
-  const tracker = await currentTracker();
-  const issues = await nextIssues(tracker, Number(count), listedScopeId(tracker, scopeId));
-  if (args.includes("--json")) console.log(JSON.stringify(issues));
-  else for (const { id, title } of issues) console.log([id, title].join("\t"));
-}
-
 function worktreeOptions(args) {
-  const options = { id: null, branch: null, isNew: false, name: null, issueId: null, claudeMessage: null };
+  const options = { id: null, branch: null, isNew: false, name: null, issueId: null };
   const valueAfter = (index) => {
     if (index + 1 >= args.length) throw new Error(`worktree: ${args[index]} needs a value`);
     return args[index + 1];
@@ -368,7 +353,6 @@ function worktreeOptions(args) {
     else if (arg === "--branch") options.branch = valueAfter(index++);
     else if (arg === "--name") options.name = valueAfter(index++);
     else if (arg === "--issue") options.issueId = valueAfter(index++);
-    else if (arg === "--claude") options.claudeMessage = valueAfter(index++);
     else if (arg.startsWith("--") || options.id) throw new Error(`worktree: unexpected ${arg}`);
     else options.id = arg;
   }
@@ -389,9 +373,9 @@ async function startBeforeOpening(issue) {
 }
 
 async function worktree(args) {
-  const { id, branch, isNew, name, issueId, claudeMessage } = worktreeOptions(args);
+  const { id, branch, isNew, name, issueId } = worktreeOptions(args);
   const cwd = process.cwd();
-  if (!id) return openWorktree({ cwd, branch, isNew, name: name ?? branch, issueId, claudeMessage });
+  if (!id) return openWorktree({ cwd, branch, isNew, name: name ?? branch, issueId });
   const issue = await issueToWork(id);
   console.log(`${issue.id} is on ${issue.branch}`);
   if (isUnstarted(issue)) await startBeforeOpening(issue);
@@ -402,7 +386,6 @@ async function worktree(args) {
     isNew: needsNewBranch(issue),
     name: spaceName,
     issueId: issue.id,
-    claudeMessage,
   });
 }
 
@@ -569,7 +552,6 @@ const COMMANDS = {
   context,
   scopes,
   list,
-  next,
   finish,
   worktree,
   merge,
