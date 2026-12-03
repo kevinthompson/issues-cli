@@ -15,19 +15,11 @@ import { linearClient } from "../mod/trackers/linear.js";
 import { checkGitHubLogin } from "../mod/trackers/github.js";
 import { checkBeads, checkBeadsDatabase, checkBeadsInstalled, initializeBeads } from "../mod/trackers/beads.js";
 import { isUnstarted, needsNewBranch, STATUSES } from "../mod/issue.js";
-import {
-  issueSpaceName,
-  markedSpaceName,
-  newIssueSpaceName,
-  SPACE_MARKS,
-  spaceNameEndsWith,
-  unmarkedSpaceName,
-} from "../mod/space-name.js";
+import { issueSpaceName, newIssueSpaceName } from "../mod/space-name.js";
 import { checkMerge, finishVerifiedMerge, mergeIssue, MergeRefusal } from "../mod/merge.js";
 import { nextIssues } from "../mod/next.js";
-import { isUnnamed, issueTabName } from "../mod/tab-names.js";
 import { openWorktree } from "./worktree.js";
-import { finishedWork, finishInstructions, inLinkedWorktree } from "./finish.js";
+import { finishedWork, finishInstructions } from "./finish.js";
 import {
   bodyHash,
   ChangeRefusal,
@@ -38,18 +30,6 @@ import {
   setIssueStatus,
   startIssue,
 } from "./change.js";
-import {
-  clearCloseRequest,
-  clearComplete,
-  herdrSessionTab,
-  labelCloseRequest,
-  labelComplete,
-  markIssueSpacesDone,
-  renameSpace,
-  renameTab,
-  sessionTab,
-  uncompletedTabName,
-} from "./tab.js";
 
 const USAGE = `Usage: issues <command> [options]
 
@@ -75,29 +55,11 @@ Commands:
   next <n> [<scope>] [--json]
                            Print the n highest-ranked issues ready to start, nothing blocking them, in a scope or the
                            default one: ID and title; fewer when fewer qualify
-  tab [--json]             Print the ID, name and space name of the Herdr tab holding $HC_TERMINAL_ID
-  tab rename <id> <name>   Rename that tab after the issue, unless the person named it (it isn't Claude or a number),
-                           prefixed with the issue's ID when its space isn't named after the issue
-  mark <working|waiting|done> <id>
-                           Start the name of the space holding $HC_TERMINAL_ID with the state's mark, replacing a mark
-                           already there; leave a space not named after the issue as it is
-  complete <id>            Mark the session done working, handed off to the person: label $HC_TERMINAL_ID
-                           issues.complete=<id>; it says nothing about the branch, which removing the worktree checks
-                           for itself
-  complete --cancel <id>   Withdraw that when the work continues: remove the issues.complete label from $HC_TERMINAL_ID
-                           and a leading ✅ that earlier versions put in its tab's name
-  close <id>               Ask the issues panel to close the session's space once $HC_TERMINAL_ID is idle: label it
-                           issues.close=<id>; the panel removes the worktree without asking only when every check passes
-  close --cancel <id>      Withdraw that request: remove the issues.close label from $HC_TERMINAL_ID
-                           Outside a Herdr terminal, with $HC_TERMINAL_ID empty or herdr-app not installed, tab rename,
-                           mark, complete and close, with or without --cancel, do nothing and print nothing
   finish <id> [--canceled | --discarded] [--checks-recorded]
-                           End a finished issue session: check its worktree is safe to remove (nothing uncommitted, and
-                           the branch merged into main or, with onApproval pull-request, pushed with an open pull
-                           request whose checks pass when waitForChecks is true), else list what's outstanding, change
-                           nothing and exit 1; then, in a linked worktree, run complete, mark done and, with close ask
-                           or auto, close, and print the final block the session ends with and, with close ask, the
-                           question to ask. In the main checkout, it only checks and prints the block.
+                           End a finished issue session: check its work is finished (nothing uncommitted, and the
+                           branch merged into main or, with onApproval pull-request, pushed with an open pull request
+                           whose checks pass when waitForChecks is true) and print the final block the session ends
+                           with, else list what's outstanding and exit 1. It changes nothing.
                            --canceled: the person canceled the work, so skip the checks; --discarded: the issue ended
                            in a decision recorded in an issue comment and its branch is deliberately not merged, so
                            skip the merged-or-pull-request check but still refuse uncommitted work; --checks-recorded: failing
@@ -124,8 +86,7 @@ Commands:
                            branch is merged into main
   status <id> <status>     Set the issue's status and refresh the panels; refuse a status its tracker can't set.
                            The statuses: ${STATUSES.join(", ")}. On GitHub, done closes the issue as completed,
-                           canceled closes it as not planned, and any other status reopens it. done and canceled also
-                           mark the issue's space done, from any space, when Herdr is running
+                           canceled closes it as not planned, and any other status reopens it
   start <id>               Mark the issue in progress, assigning the person where the tracker does, and refresh the panels
   edit <id> --body-file <file> --body-hash <hash>
                            Save the file, or standard input when <file> is -, as the issue's body and refresh the
@@ -252,86 +213,6 @@ async function setting([key]) {
   if (value !== "") console.log(value);
 }
 
-async function tab(args) {
-  if (args[0] === "rename") return renameSessionTab(args.slice(1));
-  const { id, name, space } = await sessionTab();
-  if (args.includes("--json")) console.log(JSON.stringify({ id, name, space }));
-  else console.log([id, name, space].join("\t"));
-}
-
-async function renameSessionTab([issueId, ...words]) {
-  const name = words.join(" ");
-  if (!issueId || !name) throw new UsageError("tab rename needs an issue ID and a name");
-  const tab = await herdrSessionTab();
-  if (!tab) return;
-  if (!isUnnamed(tab.name)) {
-    console.log(`The tab keeps its name: ${tab.name}`);
-    return;
-  }
-  const issueSpace = await issueSpaceName(await currentProject(), issueId);
-  const newName = issueTabName({ tab, issueId, issueSpace, name });
-  await renameTab(tab, newName);
-  console.log(`Renamed the tab to ${newName}`);
-}
-
-async function mark([state, issueId, ...rest]) {
-  if (!SPACE_MARKS[state] || !issueId || rest.length)
-    throw new UsageError(`mark needs a state (${Object.keys(SPACE_MARKS).join(", ")}) and one issue ID`);
-  const tab = await herdrSessionTab();
-  if (!tab) return;
-  const issueSpace = await issueSpaceName(await currentProject(), issueId);
-  if (!spaceNameEndsWith(unmarkedSpaceName(tab.space), issueSpace)) {
-    console.log(`The space keeps its name, since it isn't named after ${issueId}: ${tab.space}`);
-    return;
-  }
-  const newName = markedSpaceName(tab.space, state);
-  if (newName === tab.space) {
-    console.log(`The space is already marked ${state}: ${newName}`);
-    return;
-  }
-  await renameSpace(tab, newName);
-  console.log(`Marked the space ${state}: ${newName}`);
-}
-
-async function complete(args) {
-  if (args[0] === "--cancel") return cancelComplete(args.slice(1));
-  const [issueId] = args;
-  if (!issueId) throw new UsageError("complete needs an issue ID");
-  const tab = await herdrSessionTab();
-  if (!tab) return;
-  await labelComplete(tab, issueId);
-  console.log(`Marked ${issueId} complete in the tab ${tab.name}`);
-}
-
-async function cancelComplete([issueId, ...rest]) {
-  if (!issueId || rest.length || issueId.startsWith("-")) throw new UsageError("complete --cancel needs one issue ID");
-  const tab = await herdrSessionTab();
-  if (!tab) return;
-  await clearComplete(tab);
-  const newName = uncompletedTabName(tab.name);
-  if (newName !== tab.name) await renameTab(tab, newName);
-  console.log(`Withdrew ${issueId}'s completion in the tab ${newName}`);
-}
-
-async function close(args) {
-  const cancel = args[0] === "--cancel";
-  const [issueId, ...rest] = cancel ? args.slice(1) : args;
-  if (!issueId || rest.length || issueId.startsWith("-")) {
-    throw new UsageError(cancel ? "close --cancel needs one issue ID" : "close needs one issue ID");
-  }
-  const tab = await herdrSessionTab();
-  if (!tab) return;
-  if (cancel) {
-    await clearCloseRequest(tab);
-    console.log(`Withdrew the request to close ${issueId}'s space; the worktree stays open`);
-    return;
-  }
-  await labelCloseRequest(tab, issueId);
-  console.log(
-    "Asked the issues panel to close the space once this session is idle; if it stays open, press cmd+shift+w",
-  );
-}
-
 function finishOptions(args) {
   const options = { id: null, canceled: false, checksRecorded: false, discarded: false };
   for (const arg of args) {
@@ -348,8 +229,7 @@ function finishOptions(args) {
 async function finish(args) {
   const { id, canceled, checksRecorded, discarded } = finishOptions(args);
   if (canceled && discarded) throw new UsageError("finish: --canceled and --discarded can't be combined");
-  const project = await currentProject();
-  const { approval, onApproval, waitForChecks } = await approvalSettings(project);
+  const { onApproval, waitForChecks } = await approvalSettings(await currentProject());
   const work = await finishedWork({
     id,
     cwd: process.cwd(),
@@ -367,19 +247,7 @@ async function finish(args) {
       ].join("\n"),
     );
   }
-  // Only a linked worktree has an issue space to hand off and close; the main checkout's space stays.
-  const inWorktree = await inLinkedWorktree(process.cwd());
-  const handsOff = inWorktree && Boolean(await herdrSessionTab());
-  const closeSetting = handsOff ? (await closeSettings(project)).close : null;
-  if (handsOff) {
-    await complete([id]);
-    await mark(["done", id]);
-    if (closeSetting !== "off") await close([id]);
-  }
-  const onlyBlock = approval === "auto" && closeSetting === "auto" && !discarded;
-  console.log(
-    `\n${finishInstructions({ id, result: work.result, close: closeSetting, inWorktree, onlyBlock, canceled, discarded, pullRequestOpen: work.pullRequestOpen })}`,
-  );
+  console.log(`\n${finishInstructions({ id, result: work.result })}`);
 }
 
 // Each tracker's check throws the SetupProblem it finds. Linear's client asks the API nothing until it's called.
@@ -589,8 +457,6 @@ async function status(args) {
   if (!STATUSES.includes(newStatus)) throw new UsageError(`status ${newStatus} isn't one of ${STATUSES.join(", ")}`);
   const issue = await refusingChanges(async () => setIssueStatus(await currentTracker(), id, newStatus));
   console.log(`Set ${issue.id} to ${newStatus}`);
-  if (newStatus === "done" || newStatus === "canceled")
-    await markIssueSpacesDone(await issueSpaceName(await currentProject(), issue.id));
 }
 
 async function start(args) {
@@ -704,10 +570,6 @@ const COMMANDS = {
   scopes,
   list,
   next,
-  tab,
-  mark,
-  complete,
-  close,
   finish,
   worktree,
   merge,
