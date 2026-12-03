@@ -17,7 +17,6 @@ import { checkBeads, checkBeadsDatabase, checkBeadsInstalled, initializeBeads } 
 import { isUnstarted, needsNewBranch, STATUSES } from "../mod/issue.js";
 import { issueSpaceName, newIssueSpaceName } from "../mod/space-name.js";
 import { checkMerge, finishVerifiedMerge, mergeIssue, MergeRefusal } from "../mod/merge.js";
-import { nextIssues } from "../mod/next.js";
 import { openWorktree } from "./worktree.js";
 import { finishedWork, finishInstructions } from "./finish.js";
 import {
@@ -52,9 +51,6 @@ Commands:
   scopes [--json]          Print the issue lists the panel can show, default first: each one's ID, label and group,
                            a project's milestones grouped under it
   list [<scope>] [--json]  Print the open issues the panel lists in a scope, or the default one: ID, status and title
-  next <n> [<scope>] [--json]
-                           Print the n highest-ranked issues ready to start, nothing blocking them, in a scope or the
-                           default one: ID and title; fewer when fewer qualify
   finish <id> [--canceled | --discarded] [--checks-recorded]
                            End a finished issue session: check its work is finished (nothing uncommitted, and the
                            branch merged into main or, with onApproval pull-request, pushed with an open pull request
@@ -346,16 +342,6 @@ async function list(args) {
   else for (const { id, status, title } of issues) console.log([id, status, title].join("\t"));
 }
 
-async function next(args) {
-  const [count, scopeId, ...extra] = args.filter((arg) => !arg.startsWith("--"));
-  if (!/^[1-9]\d*$/.test(count ?? "") || extra.length)
-    throw new UsageError("next needs a positive number of issues and at most one scope");
-  const tracker = await currentTracker();
-  const issues = await nextIssues(tracker, Number(count), listedScopeId(tracker, scopeId));
-  if (args.includes("--json")) console.log(JSON.stringify(issues));
-  else for (const { id, title } of issues) console.log([id, title].join("\t"));
-}
-
 function worktreeOptions(args) {
   const options = { id: null, branch: null, isNew: false, name: null, issueId: null, claudeMessage: null };
   const valueAfter = (index) => {
@@ -569,7 +555,6 @@ const COMMANDS = {
   context,
   scopes,
   list,
-  next,
   finish,
   worktree,
   merge,
