@@ -10,7 +10,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 if [[ $# -eq 0 ]]; then
   set -- bootstrap install setup uninstall scripts/check-shell scripts/pre-commit scripts/terminal-output.sh \
-    .claude/hooks/reload-mod.sh claude-plugin/hooks/*.sh
+    .claude/hooks/reload-mod.sh
 fi
 
 bash -n "$@"

@@ -58,12 +58,7 @@ function inWorktree(t, settings = {}, { merged = true } = {}) {
   return worktree;
 }
 
-async function run(t, args, { terminal = "t1" } = {}) {
-  const previous = process.env.HC_TERMINAL_ID;
-  process.env.HC_TERMINAL_ID = terminal;
-  t.after(() => {
-    process.env.HC_TERMINAL_ID = previous ?? "";
-  });
+async function run(t, args) {
   const out = [];
   const err = [];
   t.mock.method(console, "log", (line) => out.push(line));
