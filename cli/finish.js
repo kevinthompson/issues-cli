@@ -93,10 +93,12 @@ export async function finishedWork({
   return { ...state, outstanding: [...outstanding, ...state.outstanding] };
 }
 
+const KEPT_LINE = "This session is finished. Close this worktree with cmd+shift+w when you're ready.";
 export const CLOSING_LINES = {
   ask: "This session is finished. This worktree closes once you choose Close it.",
-  kept: "This session is finished. Close this worktree with cmd+shift+w when you're ready.",
+  kept: KEPT_LINE,
   auto: "This session is finished. This worktree closes once this message is shown.",
+  off: KEPT_LINE,
   outsideHerdr: "This session is finished. Close this worktree with cmd+shift+w.",
   mainCheckout: "This session is finished.",
 };

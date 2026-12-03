@@ -374,7 +374,7 @@ async function finish(args) {
   if (handsOff) {
     await complete([id]);
     await mark(["done", id]);
-    await close([id]);
+    if (closeSetting !== "off") await close([id]);
   }
   const onlyBlock = approval === "auto" && closeSetting === "auto" && !discarded;
   console.log(
