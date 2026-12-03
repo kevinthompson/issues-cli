@@ -85,10 +85,10 @@ export const panes = () => layout.panes;
 export const focused = () => null;
 
 // The CLI can't reach the app's shared values, so none are set, and setting one touches the stamp every panel
-// watches (main.js's changedStampPath), whose only use from the CLI is telling the panels an issue changed.
+// watches (scope-context.js's changedStampPath), whose only use from the CLI is telling the panels an issue changed.
 export const shared = () => undefined;
 export async function setShared() {
-  const stamp = join(appHome(), "data/issues/changed");
+  const stamp = join(homedir(), ".config/issues/changed");
   await mkdir(dirname(stamp), { recursive: true });
   await writeFile(stamp, "", { flag: "a" });
   const now = new Date();
