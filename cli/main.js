@@ -25,6 +25,7 @@ import {
 } from "../mod/space-name.js";
 import { checkMerge, finishVerifiedMerge, mergeIssue, MergeRefusal } from "../mod/merge.js";
 import { nextIssues } from "../mod/next.js";
+import { isUnnamed, issueTabName } from "../mod/tab-names.js";
 import { openWorktree } from "./worktree.js";
 import { finishedWork, finishInstructions, inLinkedWorktree } from "./finish.js";
 import {
@@ -41,8 +42,6 @@ import {
   clearCloseRequest,
   clearComplete,
   herdrSessionTab,
-  isUnnamed,
-  issueTabName,
   labelCloseRequest,
   labelComplete,
   markIssueSpacesDone,
