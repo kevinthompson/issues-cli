@@ -7,35 +7,18 @@ import { commitFile, createRepository, git, temporaryFolder } from "./support/re
 import { forgetLookups } from "../mod/lookups.js";
 import { settingsPath } from "../mod/trackers/setting.js";
 import { main } from "../cli/main.js";
-import { CLOSING_LINES } from "../cli/finish.js";
-import { markedSpaceName } from "../mod/space-name.js";
 
 const PULL_REQUEST_URL = "https://github.com/owner/name/pull/9";
 
-const listing = {
-  spaces: [
-    {
-      id: "space-session",
-      name: "󰄱   #72",
-      tabs: [{ id: "tab-session", name: "Tab names", terminals: [{ terminal: "t1" }] }],
-    },
-  ],
-};
-
-// Stubs herdr-app, hc and gh, recording each herdr-app do and hc call; git runs. `pullRequest` is what gh pr view
+// Stubs herdr-app, hc and gh, recording each herdr-app and hc call; git runs. `pullRequest` is what gh pr view
 // prints for the branch, none when null, and `checks` what gh pr checks prints.
 function stubTools(t, { pullRequest = null, checks = [] } = {}) {
   const calls = [];
   stubHerdr(t, {
     exec: async (command, args, options) => {
-      if (command === "hc") {
+      if (command === "hc" || command === "herdr-app") {
         calls.push([command, ...args]);
         return { code: 0, stdout: "", stderr: "" };
-      }
-      if (command === "herdr-app") {
-        if (args[0] === "ls") return { code: 0, stdout: JSON.stringify(listing), stderr: "" };
-        calls.push([command, ...args]);
-        return { code: 0, stdout: '{"ok":true}', stderr: "" };
       }
       if (command === "gh" && args[1] === "view") {
         return pullRequest
@@ -89,20 +72,6 @@ async function run(t, args, { terminal = "t1" } = {}) {
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
-const HANDOFF_CALLS = [
-  ["hc", "label", "t1", "issues.complete=#72"],
-  [
-    "herdr-app",
-    "do",
-    "space.rename",
-    "--id",
-    "space-session",
-    "--name",
-    markedSpaceName(listing.spaces[0].name, "done"),
-  ],
-  ["hc", "label", "t1", "issues.close=#72"],
-];
-
 const openPullRequest = (worktree) => ({
   state: "OPEN",
   url: PULL_REQUEST_URL,
@@ -111,73 +80,20 @@ const openPullRequest = (worktree) => ({
 
 beforeEach(() => forgetLookups());
 
-test("finish with close ask hands off, asks the panel to close and prints the block and the question", async (t) => {
+test("finish prints the final block and runs nothing in Herdr", async (t) => {
   inWorktree(t, { onApproval: "merge", close: "ask" });
   const calls = stubTools(t);
   const { code, out } = await run(t, ["finish", "#72"]);
   assert.equal(code, 0);
-  assert.deepEqual(calls, HANDOFF_CALLS);
-  assert.match(
-    out,
-    /## ✅ Session finished: #72\n\nMerged into main; nothing is uncommitted\.\n\n\*\*This session is finished\. This worktree closes once you choose Close it\.\*\*/,
-  );
-  assert.match(
-    out,
-    /Question: This issue is complete and the work has been merged\. Would you like to close this worktree\?/,
-  );
-  assert.match(out, /Choices: Close it, Keep it open/);
-  assert.match(out, /On Keep it open: run issues close --cancel #72/);
-  assert.ok(out.includes(CLOSING_LINES.kept));
-});
-
-test("finish with close auto prints the block with the auto closing line and no question", async (t) => {
-  inWorktree(t, { onApproval: "merge", close: "auto" });
-  const calls = stubTools(t);
-  const { code, out } = await run(t, ["finish", "#72"]);
-  assert.equal(code, 0);
-  assert.deepEqual(calls, HANDOFF_CALLS);
-  assert.ok(out.includes(`**${CLOSING_LINES.auto}**`));
-  assert.match(out, /End your final message with this block/);
-  assert.doesNotMatch(out, /AskUserQuestion/);
-});
-
-test("finish says the final message is only the block when approval and close are both auto", async (t) => {
-  inWorktree(t, { approval: "auto", onApproval: "merge", close: "auto" });
-  stubTools(t);
-  const { code, out } = await run(t, ["finish", "#72"]);
-  assert.equal(code, 0);
-  assert.match(out, /Your final message is only this block, with no summary above it/);
-});
-
-test("finish with close off hands off without asking the panel to close and prints the kept closing line", async (t) => {
-  inWorktree(t, { onApproval: "merge", close: "off" });
-  const calls = stubTools(t);
-  const { code, out } = await run(t, ["finish", "#72"]);
-  assert.equal(code, 0);
-  assert.deepEqual(calls, HANDOFF_CALLS.slice(0, -1));
-  assert.ok(out.includes(`**${CLOSING_LINES.kept}**`));
-  assert.doesNotMatch(out, /AskUserQuestion/);
-});
-
-test("finish reads the retired close manual as ask", async (t) => {
-  inWorktree(t, { onApproval: "merge", close: "manual" });
-  stubTools(t);
-  const { code, out } = await run(t, ["finish", "#72"]);
-  assert.equal(code, 0);
-  assert.ok(out.includes(`**${CLOSING_LINES.ask}**`));
-});
-
-test("finish outside Herdr runs nothing in Herdr and prints the outside-Herdr closing line", async (t) => {
-  inWorktree(t, { onApproval: "merge", close: "auto" });
-  const calls = stubTools(t);
-  const { code, out } = await run(t, ["finish", "#72"], { terminal: "" });
-  assert.equal(code, 0);
   assert.deepEqual(calls, []);
-  assert.ok(out.includes(`**${CLOSING_LINES.outsideHerdr}**`));
-  assert.doesNotMatch(out, /AskUserQuestion/);
+  assert.match(
+    out,
+    /End your final message with this block[^\n]*\n\n---\n\n## ✅ Session finished: #72\n\nMerged into main; nothing is uncommitted\.\n\n\*\*This session is finished\.\*\*\n\nWrite nothing after it\.$/,
+  );
+  assert.doesNotMatch(out, /AskUserQuestion|close/i);
 });
 
-test("finish in the main checkout runs nothing in Herdr and leaves out closing a worktree", async (t) => {
+test("finish in the main checkout prints the same block", async (t) => {
   const worktree = inWorktree(t, { onApproval: "merge", close: "auto" });
   const repository = git(worktree, "worktree", "list", "--porcelain").split("\n")[0].replace("worktree ", "");
   process.chdir(repository);
@@ -185,8 +101,7 @@ test("finish in the main checkout runs nothing in Herdr and leaves out closing a
   const { code, out } = await run(t, ["finish", "#72"]);
   assert.equal(code, 0);
   assert.deepEqual(calls, []);
-  assert.ok(out.includes(`**${CLOSING_LINES.mainCheckout}**`));
-  assert.doesNotMatch(out, /AskUserQuestion|worktree/);
+  assert.match(out, /\*\*This session is finished\.\*\*/);
 });
 
 test("finish refuses uncommitted work, changing nothing", async (t) => {
@@ -217,9 +132,8 @@ test("finish with onApproval pull-request accepts a pushed branch with an open p
   const calls = stubTools(t, { pullRequest: openPullRequest(worktree) });
   const { code, out } = await run(t, ["finish", "#72"]);
   assert.equal(code, 0);
-  assert.deepEqual(calls, HANDOFF_CALLS);
+  assert.deepEqual(calls, []);
   assert.ok(out.includes(`PR open at ${PULL_REQUEST_URL}; nothing is uncommitted.`));
-  assert.match(out, /This issue is complete and its pull request has been opened\./);
 });
 
 test("finish with onApproval pull-request accepts a branch merged into main without asking gh", async (t) => {
@@ -282,9 +196,8 @@ test("finish --canceled skips the checks", async (t) => {
   const calls = stubTools(t);
   const { code, out } = await run(t, ["finish", "#72", "--canceled"]);
   assert.equal(code, 0);
-  assert.deepEqual(calls, HANDOFF_CALLS);
+  assert.deepEqual(calls, []);
   assert.match(out, /The work was canceled\./);
-  assert.match(out, /This issue's work was canceled\. Would you like to close this worktree\?/);
 });
 
 test("finish needs an issue ID", async (t) => {
@@ -299,22 +212,13 @@ test("--help lists finish", async (t) => {
   assert.match(out, /^ {2}finish <id> /m);
 });
 
-test("finish --discarded accepts an unmerged branch and hands off with a decision question", async (t) => {
+test("finish --discarded accepts an unmerged branch", async (t) => {
   inWorktree(t, { onApproval: "merge", close: "ask" }, { merged: false });
   const calls = stubTools(t);
   const { code, out } = await run(t, ["finish", "#72", "--discarded"]);
   assert.equal(code, 0);
-  assert.deepEqual(calls, HANDOFF_CALLS);
+  assert.deepEqual(calls, []);
   assert.match(out, /Finished by a decision recorded in the issue; its branch is deliberately not merged\./);
-  assert.match(out, /Question: This issue is finished by a decision, and its branch is not being merged\./);
-});
-
-test("finish --discarded still writes the summary above the block when approval and close are both auto", async (t) => {
-  inWorktree(t, { approval: "auto", onApproval: "merge", close: "auto" }, { merged: false });
-  stubTools(t);
-  const { code, out } = await run(t, ["finish", "#72", "--discarded"]);
-  assert.equal(code, 0);
-  assert.match(out, /End your final message with this block/);
 });
 
 test("finish --discarded refuses uncommitted work, changing nothing", async (t) => {

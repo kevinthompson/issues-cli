@@ -1,9 +1,8 @@
-// `issues finish`: whether an issue session's worktree is safe to remove, and the final message the session ends
-// with once it is. The work is safe to remove when nothing is uncommitted and the branch is merged into main or, in a
-// repository whose approved work opens pull requests, pushed with an open pull request whose checks pass when
-// waitForChecks is true; or when the person canceled it, or the issue ended in a decision (discarded) whose branch is
-// deliberately not merged, which still needs everything committed. finishedWork answers that, and finishInstructions writes the
-// final block and, for close ask, the question to ask. cli/main.js runs the Herdr commands between them.
+// `issues finish`: whether an issue session's work is finished, and the final message the session ends with once it
+// is. The work is finished when nothing is uncommitted and the branch is merged into main or, in a repository whose
+// approved work opens pull requests, pushed with an open pull request whose checks pass when waitForChecks is true; or
+// when the person canceled it, or the issue ended in a decision (discarded) whose branch is deliberately not merged,
+// which still needs everything committed. finishedWork answers that, and finishInstructions writes the final block.
 import { exec } from "herdr";
 import { MAIN_BRANCHES } from "../mod/worktree.js";
 import { pullRequestChecks } from "../mod/pull-request-checks.js";
@@ -56,11 +55,10 @@ async function pullRequestState({ id, branch, head, cwd, waitForChecks, checksRe
       );
     }
   }
-  return { outstanding, result: `PR open at ${pullRequest.url}; nothing is uncommitted.`, pullRequestOpen: true };
+  return { outstanding, result: `PR open at ${pullRequest.url}; nothing is uncommitted.` };
 }
 
-// { outstanding: what keeps the worktree from being safe to remove, result: the final block's sentence,
-// pullRequestOpen }.
+// { outstanding: what keeps the work from being finished, result: the final block's sentence }.
 export async function finishedWork({
   id,
   cwd,
@@ -93,71 +91,14 @@ export async function finishedWork({
   return { ...state, outstanding: [...outstanding, ...state.outstanding] };
 }
 
-const KEPT_LINE = "This session is finished. Close this worktree with cmd+shift+w when you're ready.";
-export const CLOSING_LINES = {
-  ask: "This session is finished. This worktree closes once you choose Close it.",
-  kept: KEPT_LINE,
-  auto: "This session is finished. This worktree closes once this message is shown.",
-  off: KEPT_LINE,
-  outsideHerdr: "This session is finished. Close this worktree with cmd+shift+w.",
-  mainCheckout: "This session is finished.",
-};
+const finishedBlock = (id, result) =>
+  ["---", "", `## ✅ Session finished: ${id}`, "", result, "", "**This session is finished.**"].join("\n");
 
-// A linked worktree keeps its own git folder apart from the repository's shared one.
-export async function inLinkedWorktree(cwd) {
-  const [gitDir, commonDir] = await Promise.all([
-    git(cwd, "rev-parse", "--path-format=absolute", "--git-dir"),
-    git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"),
-  ]);
-  return gitDir.ok && commonDir.ok && gitDir.out !== commonDir.out;
-}
-
-export const finishedBlock = (id, result, closingLine) =>
-  ["---", "", `## ✅ Session finished: ${id}`, "", result, "", `**${closingLine}**`].join("\n");
-
-function closeQuestion({ canceled, discarded, pullRequestOpen }) {
-  const whatHappened = canceled
-    ? "This issue's work was canceled."
-    : discarded
-      ? "This issue is finished by a decision, and its branch is not being merged."
-      : pullRequestOpen
-        ? "This issue is complete and its pull request has been opened."
-        : "This issue is complete and the work has been merged.";
-  return `${whatHappened} Would you like to close this worktree? You can also close it later with cmd+shift+w.`;
-}
-
-// What the session ends with. `close` is the close setting, or null outside Herdr or outside a linked worktree;
-// `onlyBlock`: nobody reads the final message before the space closes, so nothing goes above the block.
-export function finishInstructions({
-  id,
-  result,
-  close,
-  inWorktree = true,
-  onlyBlock,
-  canceled,
-  discarded,
-  pullRequestOpen,
-}) {
-  const closingLine = !inWorktree
-    ? CLOSING_LINES.mainCheckout
-    : close
-      ? CLOSING_LINES[close]
-      : CLOSING_LINES.outsideHerdr;
-  const block = finishedBlock(id, result, closingLine);
-  const lead = onlyBlock
-    ? "Your final message is only this block, with no summary above it:"
-    : "End your final message with this block, set apart from everything above it:";
-  if (close !== "ask") return [lead, "", block, "", "Write nothing after it."].join("\n");
-  return [
-    lead,
+export const finishInstructions = ({ id, result }) =>
+  [
+    "End your final message with this block, set apart from everything above it:",
     "",
-    block,
+    finishedBlock(id, result),
     "",
-    "Then ask with AskUserQuestion, writing nothing else after the block:",
-    `  Question: ${closeQuestion({ canceled, discarded, pullRequestOpen })}`,
-    "  Choices: Close it, Keep it open",
-    'On Close it: end with one short line, such as "Closing this worktree.", and no tool call.',
-    `On Keep it open: run issues close --cancel ${id}, then end with the block again, its closing line changed to:`,
-    `  **${CLOSING_LINES.kept}**`,
+    "Write nothing after it.",
   ].join("\n");
-}

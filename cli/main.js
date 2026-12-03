@@ -27,7 +27,7 @@ import { checkMerge, finishVerifiedMerge, mergeIssue, MergeRefusal } from "../mo
 import { nextIssues } from "../mod/next.js";
 import { isUnnamed, issueTabName } from "../mod/tab-names.js";
 import { openWorktree } from "./worktree.js";
-import { finishedWork, finishInstructions, inLinkedWorktree } from "./finish.js";
+import { finishedWork, finishInstructions } from "./finish.js";
 import {
   bodyHash,
   ChangeRefusal,
@@ -92,12 +92,10 @@ Commands:
                            Outside a Herdr terminal, with $HC_TERMINAL_ID empty or herdr-app not installed, tab rename,
                            mark, complete and close, with or without --cancel, do nothing and print nothing
   finish <id> [--canceled | --discarded] [--checks-recorded]
-                           End a finished issue session: check its worktree is safe to remove (nothing uncommitted, and
-                           the branch merged into main or, with onApproval pull-request, pushed with an open pull
-                           request whose checks pass when waitForChecks is true), else list what's outstanding, change
-                           nothing and exit 1; then, in a linked worktree, run complete, mark done and, with close ask
-                           or auto, close, and print the final block the session ends with and, with close ask, the
-                           question to ask. In the main checkout, it only checks and prints the block.
+                           End a finished issue session: check its work is finished (nothing uncommitted, and the
+                           branch merged into main or, with onApproval pull-request, pushed with an open pull request
+                           whose checks pass when waitForChecks is true) and print the final block the session ends
+                           with, else list what's outstanding and exit 1. It changes nothing.
                            --canceled: the person canceled the work, so skip the checks; --discarded: the issue ended
                            in a decision recorded in an issue comment and its branch is deliberately not merged, so
                            skip the merged-or-pull-request check but still refuse uncommitted work; --checks-recorded: failing
@@ -348,8 +346,7 @@ function finishOptions(args) {
 async function finish(args) {
   const { id, canceled, checksRecorded, discarded } = finishOptions(args);
   if (canceled && discarded) throw new UsageError("finish: --canceled and --discarded can't be combined");
-  const project = await currentProject();
-  const { approval, onApproval, waitForChecks } = await approvalSettings(project);
+  const { onApproval, waitForChecks } = await approvalSettings(await currentProject());
   const work = await finishedWork({
     id,
     cwd: process.cwd(),
@@ -367,19 +364,7 @@ async function finish(args) {
       ].join("\n"),
     );
   }
-  // Only a linked worktree has an issue space to hand off and close; the main checkout's space stays.
-  const inWorktree = await inLinkedWorktree(process.cwd());
-  const handsOff = inWorktree && Boolean(await herdrSessionTab());
-  const closeSetting = handsOff ? (await closeSettings(project)).close : null;
-  if (handsOff) {
-    await complete([id]);
-    await mark(["done", id]);
-    if (closeSetting !== "off") await close([id]);
-  }
-  const onlyBlock = approval === "auto" && closeSetting === "auto" && !discarded;
-  console.log(
-    `\n${finishInstructions({ id, result: work.result, close: closeSetting, inWorktree, onlyBlock, canceled, discarded, pullRequestOpen: work.pullRequestOpen })}`,
-  );
+  console.log(`\n${finishInstructions({ id, result: work.result })}`);
 }
 
 // Each tracker's check throws the SetupProblem it finds. Linear's client asks the API nothing until it's called.
