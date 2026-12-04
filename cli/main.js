@@ -541,13 +541,19 @@ function editOptions(args) {
   return options;
 }
 
-async function edit(args) {
-  const { id, bodyFile, readBodyHash } = editOptions(args);
+// The body in the file, or in standard input when the file is -, refusing one that can't be read or is empty.
+async function readBody(bodyFile) {
   const readsStandardInput = bodyFile === "-";
   const source = readsStandardInput ? "standard input" : bodyFile;
   const body = await (readsStandardInput ? text(process.stdin) : readFile(bodyFile, "utf8")).catch(() => null);
   if (body === null) throw new Refusal(`${source}: can't be read`);
   if (!body.trim()) throw new Refusal(`${source}: is empty`);
+  return body;
+}
+
+async function edit(args) {
+  const { id, bodyFile, readBodyHash } = editOptions(args);
+  const body = await readBody(bodyFile);
   const issue = await refusingChanges(async () => editIssueBody(await currentTracker(), id, { body, readBodyHash }));
   console.log(`Saved the body of ${issue.id}`);
 }
