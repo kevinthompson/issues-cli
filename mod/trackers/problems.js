@@ -91,14 +91,14 @@ export const linearKeyInvalid = (store) =>
 export const badSetting = (message) =>
   new SetupProblem(
     message,
-    "Fix the repository's entry in `~/.config/herdr-app/issues.json`, or choose a different tracker to replace it.",
+    "Fix the repository's entry in `~/.config/issues/issues.json`, or choose a different tracker to replace it.",
   );
 /** @param {string} message */
 export const badApprovalSetting = (message) =>
   new SetupProblem(
     message,
-    "Fix the repository's `approval`, `onApproval`, `waitForChecks` and `pushAfterMerge` in `~/.config/herdr-app/issues.json`, then check again, or choose a tracker again to choose them anew.",
+    "Fix the repository's `approval`, `onApproval`, `waitForChecks` and `pushAfterMerge` in `~/.config/issues/issues.json`, then check again, or choose a tracker again to choose them anew.",
   );
 /** @param {string} message */
 export const settingsUnreadable = (message) =>
-  new SetupProblem(message, "Fix `~/.config/herdr-app/issues.json` so it's valid JSON, then check again.");
+  new SetupProblem(message, "Fix `~/.config/issues/issues.json` so it's valid JSON, then check again.");
