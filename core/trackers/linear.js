@@ -161,6 +161,10 @@ const REMOVE_LABEL = `mutation($id: String!, $labelId: String!) { issueRemoveLab
 const TEAM_ID = `query($team: String!) { team(id: $team) { id } }`;
 const CREATE = `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }`;
 const CREATE_RELATION = `mutation($input: IssueRelationCreateInput!) { issueRelationCreate(input: $input) { success } }`;
+const DELETE_RELATION = `mutation($id: String!) { issueRelationDelete(id: $id) { success } }`;
+// Every relation in which another issue blocks this one, finished blockers included, to find the one to delete.
+const BLOCKING_RELATIONS = `query($id: String!) { issue(id: $id) {
+  inverseRelations(first: 100) { nodes { id type issue { id } } } } }`;
 const CREATE_COMMENT = `mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }`;
 
 // A label in a label group is named after its group too, since names repeat across groups: "cloud-agent > one-shot".
@@ -720,7 +724,46 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
     for (const name of removeLabels) await linear(REMOVE_LABEL, { id: issue.linearId, labelId: labelId(name) });
   }
 
-  // Each blocker becomes a relation in which it blocks the new issue, as tracker.get reads blockers back.
+  // The issues by `ids`, refused when Linear can't find one.
+  /** @param {string[]} ids */
+  async function foundIssues(ids) {
+    const issues = await Promise.all(ids.map(get));
+    const unknown = ids.filter((_, index) => !issues[index]);
+    if (unknown.length) throw new Error(`Linear has no issue ${unknown.join(", ")}`);
+    return issues;
+  }
+
+  // A blocker is a relation in which it blocks the issue, as tracker.get reads blockers back.
+  /**
+   * @param {string} linearId
+   * @param {Issue} blocker
+   */
+  const relateBlocker = (linearId, blocker) =>
+    linear(CREATE_RELATION, { input: { issueId: blocker.linearId, relatedIssueId: linearId, type: "blocks" } });
+
+  // Every ID is checked before anything changes: each must name an issue, and each to remove must block this one.
+  /**
+   * @param {Issue} issue
+   * @param {string[]} addBlockers
+   * @param {string[]} removeBlockers
+   */
+  async function changeBlockers(issue, addBlockers, removeBlockers) {
+    const found = await foundIssues([...addBlockers, ...removeBlockers]);
+    const added = found.slice(0, addBlockers.length),
+      removed = found.slice(addBlockers.length);
+    /** @type {{ id: string, type: string, issue: { id: string } }[]} */
+    const relations = removed.length
+      ? (await linear(BLOCKING_RELATIONS, { id: issue.linearId })).issue.inverseRelations.nodes
+      : [];
+    /** @param {Issue} blocker */
+    const relationOf = (blocker) =>
+      relations.find((relation) => relation.type === "blocks" && relation.issue.id === blocker.linearId);
+    const notBlocking = removed.filter((blocker) => !relationOf(blocker)).map((blocker) => blocker.id);
+    if (notBlocking.length) throw new Error(`${issue.id} isn't blocked by ${notBlocking.join(", ")}`);
+    for (const blocker of added) await relateBlocker(issue.linearId, blocker);
+    for (const blocker of removed) await linear(DELETE_RELATION, { id: relationOf(blocker).id });
+  }
+
   /** @param {import("./index.js").NewIssue} fields */
   async function create({ title, body, labels: names = [], assignToMe = false, blockedBy = [] }) {
     const teamLabels = await labelsOf(repo.teamKey);
@@ -729,9 +772,7 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
       teamLabels.map((label) => label.name),
       `Linear team ${repo.teamKey}`,
     );
-    const blockers = await Promise.all(blockedBy.map(get));
-    const unknownBlockers = blockedBy.filter((_, index) => !blockers[index]);
-    if (unknownBlockers.length) throw new Error(`Linear has no issue ${unknownBlockers.join(", ")}`);
+    const blockers = await foundIssues(blockedBy);
     const { team } = await linear(TEAM_ID, { team: repo.teamKey });
     /** @type {Record<string, any>} */
     const input = {
@@ -742,9 +783,7 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
     };
     if (assignToMe) input.assigneeId = (await linear(VIEWER, {})).viewer.id;
     const { issue } = (await linear(CREATE, { input })).issueCreate;
-    for (const blocker of blockers) {
-      await linear(CREATE_RELATION, { input: { issueId: blocker.linearId, relatedIssueId: issue.id, type: "blocks" } });
-    }
+    for (const blocker of blockers) await relateBlocker(issue.id, blocker);
     return { id: issue.identifier, url: issue.url };
   }
 
@@ -773,10 +812,20 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
     // A new body only saves over the description `issue` was read with, so edits made in Linear
     // meanwhile are never overwritten.
     async update(issue, fields) {
-      const { status, priority, order, body, addLabels = [], removeLabels = [] } = fields,
+      const {
+          status,
+          priority,
+          order,
+          body,
+          addLabels = [],
+          removeLabels = [],
+          addBlockers = [],
+          removeBlockers = [],
+        } = fields,
         /** @type {Record<string, any>} */
         input = {};
       if (addLabels.length || removeLabels.length) await changeLabels(issue, addLabels, removeLabels);
+      if (addBlockers.length || removeBlockers.length) await changeBlockers(issue, addBlockers, removeBlockers);
       if (status !== undefined) input.stateId = await stateFor(issue, status);
       if (priority !== undefined) input.priority = priority;
       if (order !== undefined) input.sortOrder = order;

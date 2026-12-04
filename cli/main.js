@@ -16,6 +16,7 @@ import { finishedWork, finishInstructions } from "./finish.js";
 import {
   bodyHash,
   ChangeRefusal,
+  changeIssueBlockers,
   changeIssueLabels,
   checkIssueItems,
   commentOnIssue,
@@ -122,6 +123,10 @@ Commands:
                            Add and remove the issue's labels by name, keeping its others, and announce the change;
                            refuse, changing nothing, a name the tracker has no label by. A Linear label in a group
                            is named "group > name"
+  blockers <id> [--add <id>]... [--remove <id>]...
+                           Record issues as blocking the issue, or no longer blocking it, keeping its other relations,
+                           and announce the change; refuse, changing nothing, an ID the tracker can't find or one to
+                           remove that doesn't block the issue
   create --title <title> --body-file <file> [--label <name>]... [--assign-me] [--blocked-by <id>]... [--json]
                            Create an issue in the tracker's default status with the file, or standard input when
                            <file> is -, as its body, announce the change and print its ID; --json: print { id, url },
@@ -639,6 +644,18 @@ async function label(args) {
   console.log(`${issue.id}: ${changes.join(", ")}`);
 }
 
+async function blockers(args) {
+  const { id, add: addBlockers, remove: removeBlockers } = addRemoveOptions("blockers", "id", args);
+  const issue = await refusingChanges(async () =>
+    changeIssueBlockers(await currentTracker(), id, { addBlockers, removeBlockers }),
+  );
+  const changes = [
+    ...addBlockers.map((blocker) => `added blocker ${blocker}`),
+    ...removeBlockers.map((blocker) => `removed blocker ${blocker}`),
+  ];
+  console.log(`${issue.id}: ${changes.join(", ")}`);
+}
+
 function createOptions(args) {
   const options = { title: null, bodyFile: null, labels: [], assignToMe: false, blockedBy: [], json: false };
   const valueFlags = { "--title": "title", "--body-file": "bodyFile" };
@@ -711,6 +728,7 @@ const COMMANDS = {
   edit,
   check,
   label,
+  blockers,
   create,
   comment,
 };

@@ -287,8 +287,32 @@ describe("GitHub tracker blockers", () => {
     return { tracker, changes, issue: await tracker.get("#5") };
   }
 
+  const blockedBy = `repos/${REPO}/issues/5/dependencies/blocked_by`;
+
   test("get reads the open issues an issue blocks", async (t) => {
     const { issue } = await trackerWith(t);
     assert.deepEqual(issue.blocks, ["#6"]);
+  });
+
+  test("adds and removes issue dependencies by REST ID", async (t) => {
+    const { tracker, changes, issue } = await trackerWith(t);
+    await tracker.update(issue, { addBlockers: ["#4"], removeBlockers: ["3"] });
+    assert.deepEqual(changes, [
+      ["POST", blockedBy, "-F", "issue_id=4004"],
+      ["DELETE", `${blockedBy}/3003`],
+    ]);
+  });
+
+  test("refuses an issue it can't find or one that doesn't block it, changing nothing", async (t) => {
+    const { tracker, changes, issue } = await trackerWith(t);
+    await assert.rejects(
+      tracker.update(issue, { addBlockers: ["#4", "#9"], removeBlockers: ["#3"] }),
+      /owner\/name has no issue #9/,
+    );
+    await assert.rejects(
+      tracker.update(issue, { addBlockers: ["#3"], removeBlockers: ["#4"] }),
+      /#5 isn't blocked by #4/,
+    );
+    assert.deepEqual(changes, []);
   });
 });

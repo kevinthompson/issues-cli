@@ -62,3 +62,22 @@ test("get reads the unfinished issues an issue blocks", async (t) => {
   const { issue } = await trackerWith(t);
   assert.deepEqual(issue.blocks, ["WEB-2"]);
 });
+
+test("adds a blocking relation and deletes the one a blocker is removed by", async (t) => {
+  const { tracker, mutations, issue } = await trackerWith(t);
+  await tracker.update(issue, { addBlockers: ["WEB-2"], removeBlockers: ["WEB-3"] });
+  assert.deepEqual(mutations, [
+    { mutation: "issueRelationCreate", input: { issueId: "uuid-2", relatedIssueId: "uuid-1", type: "blocks" } },
+    { mutation: "issueRelationDelete", id: "relation-31" },
+  ]);
+});
+
+test("refuses an issue Linear can't find or one that doesn't block it, changing nothing", async (t) => {
+  const { tracker, mutations, issue } = await trackerWith(t);
+  await assert.rejects(
+    tracker.update(issue, { addBlockers: ["WEB-2", "WEB-404"], removeBlockers: ["WEB-3"] }),
+    /Linear has no issue WEB-404/,
+  );
+  await assert.rejects(tracker.update(issue, { removeBlockers: ["WEB-3", "WEB-2"] }), /WEB-1 isn't blocked by WEB-2/);
+  assert.deepEqual(mutations, []);
+});

@@ -10,7 +10,8 @@
 // `in_review` isn't built into Beads: only a database whose `bd config set status.custom` names it lists its
 // issues and offers In review, which is then set as in_review.
 // Beads priorities P0–P4 map onto the priority scale (issue.js) as P0 → Urgent (1), P1 → High (2), P2 → Medium (3),
-// P3 → Low (4) and P4 → None (0). An issue blocks another through a `blocks` dependency.
+// P3 → Low (4) and P4 → None (0). An issue blocks another through a `blocks` dependency, which `bd dep` adds and
+// removes.
 // A database with epics that aren't closed offers them as scopes after the default one, which lists every issue:
 // an epic's scope lists only its own children, not theirs.
 import { exec, readTextFile } from "../host.js";
@@ -241,6 +242,26 @@ export async function beadsTracker({ root: projectRoot, on }) {
     return toIssue(detail, openBlockers(detail.dependencies), { detailed: true, blocks });
   }
 
+  // Every ID is checked before anything changes: each must name an issue, and each to remove must block this one.
+  /**
+   * @param {Issue} issue
+   * @param {string[]} addBlockers
+   * @param {string[]} removeBlockers
+   */
+  async function changeBlockers(issue, addBlockers, removeBlockers) {
+    const ids = [...addBlockers, ...removeBlockers];
+    const found = await Promise.all(ids.map(get));
+    const unknown = ids.filter((_, index) => !found[index]);
+    if (unknown.length) throw new Error(`Beads has no issue ${unknown.join(", ")}`);
+    const added = found.slice(0, addBlockers.length),
+      removed = found.slice(addBlockers.length);
+    const blockerIds = (await blockingDependencies(issue.id, "down")).map((dependency) => dependency.id);
+    const notBlocking = removed.filter((blocker) => !blockerIds.includes(blocker.id)).map((blocker) => blocker.id);
+    if (notBlocking.length) throw new Error(`${issue.id} isn't blocked by ${notBlocking.join(", ")}`);
+    for (const blocker of added) await bd(["dep", "add", issue.id, blocker.id]);
+    for (const blocker of removed) await bd(["dep", "remove", issue.id, blocker.id]);
+  }
+
   // Beads keeps no list of labels apart from its issues', and `bd label add` takes any name, so the labels on
   // some issue are the ones it has.
   /**
@@ -302,9 +323,13 @@ export async function beadsTracker({ root: projectRoot, on }) {
     get,
     // A new body only saves over the body `issue` was read with, so edits made with `bd` meanwhile are never
     // overwritten. Order has nowhere to go.
-    async update(issue, { status, priority, body, addLabels = [], removeLabels = [] }) {
+    async update(
+      issue,
+      { status, priority, body, addLabels = [], removeLabels = [], addBlockers = [], removeBlockers = [] },
+    ) {
       if (status !== undefined && !toBeads[status]) throw new Error(`Beads issues can't be set to ${status}`);
       if (addLabels.length || removeLabels.length) await changeLabels(issue, addLabels, removeLabels);
+      if (addBlockers.length || removeBlockers.length) await changeBlockers(issue, addBlockers, removeBlockers);
       if (body !== undefined) {
         const current = await get(issue.id);
         if (!current) throw new Error(`${issue.id} no longer exists`);

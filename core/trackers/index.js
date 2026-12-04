@@ -18,11 +18,15 @@
 //   tracker.get(id)             → Issue, or null
 //   tracker.labels()            → the names of the labels issues can take, as issue.labels names them, for
 //                                 Linear (its team's) and GitHub; Beads has none to choose from
-//   tracker.update(issue, f)    → saves any of { status, priority, order, body, addLabels, removeLabels }
+//   tracker.update(issue, f)    → saves any of { status, priority, order, body, addLabels, removeLabels,
+//                                 addBlockers, removeBlockers }
 //                                 (status: one of STATUSES in issue.js; body: Markdown, refused if it changed
 //                                 since `issue` was read; addLabels and removeLabels: arrays of label names,
 //                                 changing only those labels, and refused, changing nothing, when the tracker
-//                                 has no label by one of the names)
+//                                 has no label by one of the names; addBlockers and removeBlockers: arrays of
+//                                 issue IDs recorded as blocking the issue or no longer blocking it, changing only
+//                                 those relations, and refused, changing nothing, when the tracker has no issue by
+//                                 one of the IDs or one to remove doesn't block it)
 //   tracker.start(issue)        → marks the issue in progress
 //   tracker.create(fields)      → { id, url (null for Beads) } of a new issue in the tracker's default status, made
 //                                 from { title, body, labels, assignToMe, blockedBy }: labels by name, as update
@@ -139,6 +143,8 @@
  * @property {string} [body]
  * @property {string[]} [addLabels]
  * @property {string[]} [removeLabels]
+ * @property {string[]} [addBlockers]
+ * @property {string[]} [removeBlockers]
  */
 
 /**
