@@ -30,8 +30,8 @@
     "format": "prettier --write . bin/issues",
     "format:check": "prettier --check . bin/issues",
     "lint": "eslint .",
-    "prepare": "simple-git-hooks",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && scripts/check-shell"
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && scripts/check-shell",
+    "setup-hooks": "simple-git-hooks"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
