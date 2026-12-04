@@ -68,8 +68,13 @@ Commands:
   teams [--json]           Print the Linear teams the API key can see, by name: each key and name. It works in any
                            folder, whatever the repository's tracker
   context [<words>...]     Print, as JSON, what /issues:create checks before writing: the tracker, after checking its
-                           credentials as auth does, its labels (Linear's and GitHub's; null for Beads) and up to 10
-                           of its listed issues whose titles share the most words with <words>
+                           credentials as auth does, its labels (Linear's and GitHub's; null for Beads) and the first
+                           10 issues search finds for <words>
+  search <words>... [--json]
+                           Print up to 20 unfinished issues, triage and backlog included, across the repository's
+                           Linear team, GitHub repository or Beads database, whose title or body contains any of the
+                           words of 4 or more letters, those containing the most first: ID, status and title;
+                           --json: the issues as list --json prints them, with their bodies
   scopes [--json]          Print the issue lists the tracker offers, default first: each one's ID, label and group,
                            a project's milestones grouped under it
   list [<scope>] [--json]  Print the open issues listed in a scope, or the default one: ID, status and title
@@ -335,33 +340,22 @@ async function teams(args) {
 }
 
 const MAX_SIMILAR_ISSUES = 10;
-const MIN_MATCHED_WORD_LENGTH = 4;
-const titleWords = (text) =>
-  new Set(
-    text
-      .toLowerCase()
-      .split(/[^\p{L}\p{N}]+/u)
-      .filter((word) => word.length >= MIN_MATCHED_WORD_LENGTH),
-  );
-
-function similarIssues(issues, searchWords) {
-  const wanted = titleWords(searchWords.join(" "));
-  return issues
-    .map((issue) => ({ issue, shared: [...titleWords(issue.title)].filter((word) => wanted.has(word)).length }))
-    .filter(({ shared }) => shared > 0)
-    .sort((a, b) => b.shared - a.shared)
-    .slice(0, MAX_SIMILAR_ISSUES)
-    .map(({ issue: { id, title, status } }) => ({ id, title, status }));
-}
 
 async function context(searchWords) {
   const tracker = await currentTracker();
   await AUTH_CHECKS[tracker.kind]();
-  const [labels, issues] = await Promise.all([tracker.labels?.() ?? null, tracker.list()]);
+  const [labels, matches] = await Promise.all([tracker.labels?.() ?? null, tracker.search(searchWords)]);
+  const similarIssues = matches.slice(0, MAX_SIMILAR_ISSUES).map(({ id, title, status }) => ({ id, title, status }));
   const { kind, name, team = null, repo = null } = tracker;
-  console.log(
-    JSON.stringify({ tracker: { kind, name, team, repo }, labels, similarIssues: similarIssues(issues, searchWords) }),
-  );
+  console.log(JSON.stringify({ tracker: { kind, name, team, repo }, labels, similarIssues }));
+}
+
+async function search(args) {
+  const words = args.filter((arg) => arg !== "--json");
+  if (!words.length) throw new UsageError("search needs at least one word");
+  const issues = await (await currentTracker()).search(words);
+  if (args.includes("--json")) console.log(JSON.stringify(issues));
+  else for (const { id, status, title } of issues) console.log([id, status, title].join("\t"));
 }
 
 // A tracker with one list has no scopes; it stands in for that list.
@@ -724,6 +718,7 @@ const COMMANDS = {
   auth,
   teams,
   context,
+  search,
   scopes,
   list,
   "publish-scope": publishScopeCommand,
