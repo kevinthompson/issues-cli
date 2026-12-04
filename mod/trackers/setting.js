@@ -1,4 +1,4 @@
-// Each repository's choice of tracker, in ~/.config/herdr-app/issues.json, which /issues:config writes. Repositories
+// Each repository's choice of tracker, in ~/.config/issues/issues.json, which /issues:config writes. Repositories
 // are keyed by their main checkout's path, ~ for the home folder, so worktrees share their repository's choice:
 // { "pollSeconds": 120,                                             how often every panel polls its tracker
 //   "updateCheckHours": 6,                                          how often the panel checks for its own update
@@ -41,13 +41,15 @@
 // its owner without it or when it's blank.
 // Keys it doesn't know, such as the retired workModel, workEffort and workPrompt, are ignored and kept when an entry
 // is saved.
-// The file holds no secrets, so it can be shared between machines; Linear's API key stays in linear.json beside it.
+// The file holds no secrets, so it can be shared between machines; Linear's API key stays in linear.json.
+// An earlier version kept the file in ~/.config/herdr-app, and the first read that finds it only there moves it.
 // Without an entry, a repository uses Linear. Only this computer's repositories have entries. The panel's setup
 // view (setup.js) writes an entry too, with saveSetupChoices, and its settings view (settings.js) changes an entry's
 // tracker with saveTrackerChoice, its approval settings and pushAfterMerge with saveApprovalSettings, its close with saveCloseSetting, its
 // name with saveNameSetting, and its pollSeconds, spaceName, worktreeSetup and worktreeCommand with
 // saveRepositorySettings; it changes the top level with saveTopLevelSettings.
-import { appHome, home, readTextFile, writeTextFile } from "herdr";
+import { appHome, exec, home, readTextFile, writeTextFile } from "herdr";
+import { configFolder } from "../config-folder.js";
 import { mainCheckout } from "../location.js";
 import { cachedLookup, forgetLookups } from "../lookups.js";
 import { githubRepository } from "./github.js";
@@ -94,7 +96,8 @@ import { badApprovalSetting, badSetting, settingsUnreadable } from "./problems.j
  * @import { Project } from "./index.js"
  */
 
-export const settingsPath = () => `${appHome()}/issues.json`;
+export const settingsPath = () => `${configFolder()}/issues.json`;
+const unmovedSettingsPath = () => `${appHome()}/issues.json`;
 const TRACKERS = ["linear", "github", "beads"];
 export const APPROVALS = ["ask", "auto"];
 export const DEFAULT_APPROVAL = "ask";
@@ -138,8 +141,36 @@ function parseSettings(text) {
 
 const cachedSettings = cachedLookup();
 
-/** @returns {Promise<string | null>} */
-const readSettingsText = () => readTextFile(settingsPath()).catch(/** @returns {string} */ () => null);
+/** @param {string} path @returns {Promise<string | null>} */
+const readTextOrNull = (path) => readTextFile(path).catch(/** @returns {string} */ () => null);
+
+/**
+ * @param {string} command
+ * @param {string[]} args
+ */
+async function run(command, args) {
+  const result = await exec(command, args);
+  if (result.code !== 0) throw new Error(`${command} ${args.join(" ")} failed: ${result.stderr.trim()}`);
+}
+
+// The settings file's text, after moving an earlier version's file to settingsPath when only that one exists;
+// null when neither exists.
+async function readSettingsText() {
+  const text = await readTextOrNull(settingsPath());
+  if (text !== null || (await readTextOrNull(unmovedSettingsPath())) === null) return text;
+  await run("mkdir", ["-p", configFolder()]);
+  await run("mv", ["-n", unmovedSettingsPath(), settingsPath()]);
+  return readTextOrNull(settingsPath());
+}
+
+/**
+ * @param {string} text
+ * @param {string | null} previous
+ */
+async function writeSettingsText(text, previous) {
+  await run("mkdir", ["-p", configFolder()]);
+  await writeTextFile(settingsPath(), text, previous);
+}
 
 const readSettings = () =>
   cachedSettings("issues.json", async () => {
@@ -445,7 +476,7 @@ async function changeEntry(main, change) {
   const others = entries.filter(([path]) => expandHome(path) !== main);
   others.splice(existing === -1 ? others.length : existing, 0, [key, changed]);
   const text = `${JSON.stringify({ ...settings, repos: Object.fromEntries(others) }, null, 2)}\n`;
-  await writeTextFile(settingsPath(), text, previous);
+  await writeSettingsText(text, previous);
   forgetLookups();
 }
 
@@ -686,6 +717,6 @@ export async function saveTopLevelSettings(changes) {
   }
   checkTopLevel(/** @type {Settings} */ (settings));
   const text = `${JSON.stringify({ ...settings, ...(repos !== undefined && { repos }) }, null, 2)}\n`;
-  await writeTextFile(settingsPath(), text, previous);
+  await writeSettingsText(text, previous);
   forgetLookups();
 }
