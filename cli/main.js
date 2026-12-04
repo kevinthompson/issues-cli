@@ -17,6 +17,7 @@ import { checkBeads, checkBeadsDatabase, checkBeadsInstalled, initializeBeads } 
 import { isUnstarted, needsNewBranch, STATUSES } from "../mod/issue.js";
 import { issueSpaceName, newIssueSpaceName } from "../mod/space-name.js";
 import { checkMerge, finishVerifiedMerge, mergeIssue, MergeRefusal } from "../mod/merge.js";
+import { publishOpenIssue, publishScope, readSharedContext, touchChangedStamp } from "../mod/shared-context.js";
 import { openWorktree } from "./worktree.js";
 import { finishedWork, finishInstructions } from "./finish.js";
 import {
@@ -51,6 +52,17 @@ Commands:
   scopes [--json]          Print the issue lists the panel can show, default first: each one's ID, label and group,
                            a project's milestones grouped under it
   list [<scope>] [--json]  Print the open issues the panel lists in a scope, or the default one: ID, status and title
+  publish-scope [<scope>] [--source <name>]
+                           Publish a scope, or the default one, as the issues listed for the repository, which Claude
+                           sessions in it are told; --source names the publisher, such as "the Herdr issues panel".
+                           A tracker with one list has no scope to publish
+  publish-open (<id> | --none) [--source <name>]
+                           Publish the issue open in this checkout, which Claude sessions in it are told; --none: no
+                           issue is open
+  published                Print, as JSON, what is published for this checkout: { repo, checkout, scope, open }, repo
+                           being the main checkout, scope the repository's published scope and open the open issue,
+                           whose root names its checkout; each null when nothing is published
+  announce-change          Tell every issues panel that an issue changed, so it refreshes its list
   finish <id> [--canceled | --discarded] [--checks-recorded]
                            End a finished issue session: check its work is finished (nothing uncommitted, and the
                            branch merged into main or, with onApproval pull-request, pushed with an open pull request
@@ -341,6 +353,59 @@ async function list(args) {
   else for (const { id, status, title } of issues) console.log([id, status, title].join("\t"));
 }
 
+// Splits off --source <name>, which the publish commands take, from the other arguments.
+function publishOptions(command, args) {
+  const rest = [];
+  let source;
+  for (let index = 0; index < args.length; index++) {
+    if (args[index] !== "--source") rest.push(args[index]);
+    else if (index + 1 < args.length) source = args[++index];
+    else throw new UsageError(`${command}: --source needs a name`);
+  }
+  return { source, rest };
+}
+
+async function publishScopeCommand(args) {
+  const { source, rest } = publishOptions("publish-scope", args);
+  const [scopeId, ...extra] = rest;
+  if (extra.length || scopeId?.startsWith("-")) throw new UsageError("publish-scope takes at most one scope");
+  const tracker = await currentTracker();
+  const { root, on } = await currentProject();
+  const repo = await mainCheckout(root, on);
+  if (!(await publishScope(repo, tracker, listedScopeId(tracker, scopeId), source))) {
+    console.log(`${tracker.name} has one list, so there's no scope to publish`);
+    return;
+  }
+  console.log(`Published ${scopeId ?? "the default scope"} for ${repo}`);
+}
+
+async function publishOpen(args) {
+  const { source, rest } = publishOptions("publish-open", args);
+  if (rest.length !== 1) throw new UsageError("publish-open needs one issue ID or --none");
+  if (rest[0] === "--none") {
+    await publishOpenIssue(null, null, source);
+    console.log("Published that no issue is open");
+    return;
+  }
+  if (rest[0].startsWith("-")) throw new UsageError(`publish-open: unexpected ${rest[0]}`);
+  const issue = await foundIssue(rest[0]);
+  const { root } = await currentProject();
+  await publishOpenIssue(root, issue, source);
+  console.log(`Published ${issue.id} as open in ${root}`);
+}
+
+async function published(args) {
+  if (args.length) throw new UsageError("published takes no arguments");
+  const { root, on } = await currentProject();
+  const repo = await mainCheckout(root, on);
+  console.log(JSON.stringify({ repo, checkout: root, ...(await readSharedContext(repo)) }));
+}
+
+async function announceChange(args) {
+  if (args.length) throw new UsageError("announce-change takes no arguments");
+  await touchChangedStamp();
+}
+
 function worktreeOptions(args) {
   const options = { id: null, branch: null, isNew: false, name: null, issueId: null };
   const valueAfter = (index) => {
@@ -552,6 +617,10 @@ const COMMANDS = {
   context,
   scopes,
   list,
+  "publish-scope": publishScopeCommand,
+  "publish-open": publishOpen,
+  published,
+  "announce-change": announceChange,
   finish,
   worktree,
   merge,

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { defaults, stubHerdr } from "./support/herdr.js";
+import { defaults, stubHerdrCountingAnnouncements } from "./support/herdr.js";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 import { forgetLookups } from "../mod/lookups.js";
 import { settingsPath } from "../mod/trackers/setting.js";
@@ -34,11 +34,7 @@ function beadsRepository(t) {
   const herdrCalls = [];
   const counts = { announcements: 0 };
   const ok = (value) => ({ code: 0, stdout: JSON.stringify(value), stderr: "" });
-  stubHerdr(t, {
-    setShared: () => {
-      counts.announcements++;
-      return null;
-    },
+  stubHerdrCountingAnnouncements(t, counts, {
     exec: async (command, args, options) => {
       if (command === "herdr-app") {
         herdrCalls.push(args);

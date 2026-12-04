@@ -1,6 +1,8 @@
 // The `herdr` module the mod's modules load under test: the issues CLI's shim, with exec, spaces and panes
 // replaceable for one test by stubHerdr. The app's layout, commands and shared values, which the CLI never
 // needs, are added here for the same purpose. Tests import this file by its path, which is the same module.
+import { homedir } from "node:os";
+import { join } from "node:path";
 import * as shim from "../../cli/herdr.js";
 
 export * from "../../cli/herdr.js";
@@ -47,5 +49,19 @@ export function stubHerdr(t, replacements) {
   current = { ...defaults, ...replacements };
   t.after(() => {
     current = { ...defaults };
+  });
+}
+
+// Stubs as stubHerdr does, adding to counts.announcements each time the shared context's changed stamp is touched,
+// which tells the panels an issue changed.
+export function stubHerdrCountingAnnouncements(t, counts, replacements = {}) {
+  const stamp = join(homedir(), ".config/issues/changed");
+  const exec = replacements.exec ?? defaults.exec;
+  stubHerdr(t, {
+    ...replacements,
+    exec: (command, args, options) => {
+      if (command === "touch" && args[0] === stamp) counts.announcements++;
+      return exec(command, args, options);
+    },
   });
 }

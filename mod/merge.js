@@ -16,7 +16,7 @@
 import { exec } from "herdr";
 import { checkouts, MAIN_BRANCHES } from "./worktree.js";
 import { approvalSettings } from "./trackers/setting.js";
-import { announceIssueChange } from "./changes.js";
+import { touchChangedStamp } from "./shared-context.js";
 
 export class MergeRefusal extends Error {}
 export class MergedWithProblems extends Error {}
@@ -148,13 +148,15 @@ export async function checkMerge(issue, project) {
 // Merges the issue's branch into main with a merge commit. When the merged tree matches the branch's, it then marks
 // the issue done, tells every panel, and with pushAfterMerge pushes main; otherwise main moved on and holds a tree
 // the branch never tested, so it leaves the issue open and main unpushed for finishVerifiedMerge. A conflicting merge
-// is aborted, leaving the main checkout as it was. Returns { mainBranch, pushed, needsVerifying }.
+// is aborted, leaving the main checkout as it was. Returns { mainBranch, pushed, needsVerifying }. It tells the panels
+// with announceChange, by default touching the shared context's changed stamp.
 /**
  * @param {Issue} issue
  * @param {Tracker} tracker
  * @param {Project} project
+ * @param {() => unknown} [announceChange]
  */
-export async function mergeIssue(issue, tracker, project) {
+export async function mergeIssue(issue, tracker, project, announceChange = touchChangedStamp) {
   const { branch } = issue,
     { on } = project;
   const main = await checkMerge(issue, project);
@@ -174,18 +176,19 @@ export async function mergeIssue(issue, tracker, project) {
   }
   const needsVerifying = !(await git(main.path, ["diff", "--quiet", branch, "HEAD"], on)).ok;
   if (needsVerifying) return { mainBranch: main.branch, pushed: false, needsVerifying };
-  return { ...(await markDoneAndPush(issue, tracker, project, main)), needsVerifying };
+  return { ...(await markDoneAndPush(issue, tracker, project, main, announceChange)), needsVerifying };
 }
 
 // Finishes a merge that needed verifying, once main passes: marks the issue done, tells every panel, and with
 // pushAfterMerge pushes main. Refuses, changing nothing, unless the issue's branch is merged into main. Returns
-// { mainBranch, pushed }.
+// { mainBranch, pushed }. It tells the panels as mergeIssue does.
 /**
  * @param {Issue} issue
  * @param {Tracker} tracker
  * @param {Project} project
+ * @param {() => unknown} [announceChange]
  */
-export async function finishVerifiedMerge(issue, tracker, project) {
+export async function finishVerifiedMerge(issue, tracker, project, announceChange = touchChangedStamp) {
   const { branch } = issue,
     { on } = project;
   if (!branch) throw new MergeRefusal(`${issue.id} has no branch.`);
@@ -196,7 +199,7 @@ export async function finishVerifiedMerge(issue, tracker, project) {
   }
   if (!(await git(main.path, ["merge-base", "--is-ancestor", `refs/heads/${branch}`, main.branch], on)).ok)
     throw new MergeRefusal(`${branch} isn't merged into ${main.branch} yet: merge it first.`);
-  return markDoneAndPush(issue, tracker, project, main);
+  return markDoneAndPush(issue, tracker, project, main, announceChange);
 }
 
 /**
@@ -204,13 +207,14 @@ export async function finishVerifiedMerge(issue, tracker, project) {
  * @param {Tracker} tracker
  * @param {Project} project
  * @param {Checkout} main
+ * @param {() => unknown} announceChange
  */
-async function markDoneAndPush(issue, tracker, project, main) {
+async function markDoneAndPush(issue, tracker, project, main, announceChange) {
   const marking = await tracker.update(issue, { status: "done" }).then(
     /** @returns {Error | null} */ () => null,
     (error) => error,
   );
-  await announceIssueChange();
+  await announceChange();
   const { pushAfterMerge } = await approvalSettings(project);
   const pushProblem = pushAfterMerge ? await pushMain(main, project.on) : null;
   const problems = [

@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, test } from "node:test";
 import { commitFile, createRepository, git, temporaryFolder } from "./support/repository.js";
-import { stubHerdr } from "./support/herdr.js";
+import { stubHerdrCountingAnnouncements } from "./support/herdr.js";
 import { forgetLookups } from "../mod/lookups.js";
 import { settingsPath } from "../mod/trackers/setting.js";
 import {
@@ -32,12 +32,7 @@ function setUp(t) {
     },
   };
   const counts = { announcements: 0 };
-  stubHerdr(t, {
-    setShared: () => {
-      counts.announcements++;
-      return null;
-    },
-  });
+  stubHerdrCountingAnnouncements(t, counts, {});
   const issue = { id: "#7", branch: "feature" };
   return { repository, worktree, tracker, updates, counts, issue, project: { root: repository, on: null } };
 }
@@ -152,7 +147,6 @@ describe("mergeIssue with the branch checked out in the main checkout", () => {
     commitFile(repository, "feature.txt", "work\n");
     const updates = [];
     const tracker = { update: async (issue, fields) => void updates.push({ id: issue.id, ...fields }) };
-    stubHerdr(t, { setShared: () => null });
     return {
       repository,
       tracker,

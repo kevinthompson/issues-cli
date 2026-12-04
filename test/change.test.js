@@ -1,18 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { stubHerdr } from "./support/herdr.js";
+import { stubHerdrCountingAnnouncements } from "./support/herdr.js";
 import { ChangeRefusal, setIssueStatus, startIssue } from "../cli/change.js";
 
 // A tracker holding the issue "#1" that records each update and start, and counts the panel announcements.
 function recordingTracker(t, overrides = {}) {
   const calls = [];
   const counts = { announcements: 0 };
-  stubHerdr(t, {
-    setShared: () => {
-      counts.announcements++;
-      return null;
-    },
-  });
+  stubHerdrCountingAnnouncements(t, counts, {});
   const tracker = {
     name: "Test",
     writable: true,
