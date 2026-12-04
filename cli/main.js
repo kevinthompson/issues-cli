@@ -611,25 +611,25 @@ async function check(args) {
   );
 }
 
-function labelOptions(args) {
-  const options = { id: null, addLabels: [], removeLabels: [] };
-  const flags = { "--add": "addLabels", "--remove": "removeLabels" };
+// An issue ID and the repeatable --add <value> and --remove <value> options.
+function addRemoveOptions(command, value, args) {
+  const options = { id: null, add: [], remove: [] };
+  const flags = { "--add": "add", "--remove": "remove" };
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
     if (flags[arg]) {
-      if (index + 1 >= args.length) throw new UsageError(`label: ${arg} needs a label name`);
+      if (index + 1 >= args.length) throw new UsageError(`${command}: ${arg} needs <${value}>`);
       options[flags[arg]].push(args[++index]);
-    } else if (arg.startsWith("-") || options.id) throw new UsageError(`label: unexpected ${arg}`);
+    } else if (arg.startsWith("-") || options.id) throw new UsageError(`${command}: unexpected ${arg}`);
     else options.id = arg;
   }
-  if (!options.id || !(options.addLabels.length || options.removeLabels.length)) {
-    throw new UsageError("label needs an issue ID and at least one --add <name> or --remove <name>");
-  }
+  if (!options.id || !(options.add.length || options.remove.length))
+    throw new UsageError(`${command} needs an issue ID and at least one --add <${value}> or --remove <${value}>`);
   return options;
 }
 
 async function label(args) {
-  const { id, addLabels, removeLabels } = labelOptions(args);
+  const { id, add: addLabels, remove: removeLabels } = addRemoveOptions("label", "name", args);
   const issue = await refusingChanges(async () =>
     changeIssueLabels(await currentTracker(), id, { addLabels, removeLabels }),
   );
