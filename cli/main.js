@@ -4,10 +4,10 @@ import { text } from "node:stream/consumers";
 import { mainCheckout, repositoryRoot } from "../core/repository.js";
 import { trackerFor } from "../core/trackers/index.js";
 import { approvalSettings, worktreeFolder } from "../core/trackers/setting.js";
-import { linearClient } from "../core/trackers/linear.js";
+import { linearClient, linearTeams } from "../core/trackers/linear.js";
 import { checkGitHubLogin } from "../core/trackers/github.js";
 import { checkBeads, checkBeadsDatabase, checkBeadsInstalled, initializeBeads } from "../core/trackers/beads.js";
-import { isUnstarted, needsNewBranch, STATUSES } from "../core/issue.js";
+import { isUnstarted, needsNewBranch, PRIORITIES, STATUSES } from "../core/issue.js";
 import { checkMerge, finishVerifiedMerge, mergeIssue, MergeRefusal } from "../core/merge.js";
 import { publishOpenIssue, publishScope, readSharedContext, touchChangedStamp } from "../core/shared-context.js";
 import { openWorktree } from "./worktree.js";
@@ -23,9 +23,12 @@ import {
   createIssue,
   editIssueBody,
   MissingItemRefusal,
+  setIssuePriority,
   setIssueStatus,
   startIssue,
 } from "./change.js";
+
+const PRIORITY_NAMES = PRIORITIES.map((name) => name.toLowerCase());
 
 const USAGE = `Usage: issues <command> [options]
 
@@ -64,9 +67,16 @@ Commands:
                            or beads (bd installed and a database in the main checkout); print the fix when they aren't
   auth beads --init        Make the main checkout's Beads database when it has none,
                            named with the initials of the checkout's folder name, then check as auth beads does
+  teams [--json]           Print the Linear teams the API key can see, by name: each key and name. It works in any
+                           folder, whatever the repository's tracker
   context [<words>...]     Print, as JSON, what /issues:create checks before writing: the tracker, after checking its
-                           credentials as auth does, its labels (Linear's and GitHub's; null for Beads) and up to 10
-                           of its listed issues whose titles share the most words with <words>
+                           credentials as auth does, its labels (Linear's and GitHub's; null for Beads) and the first
+                           10 issues search finds for <words>
+  search <words>... [--json]
+                           Print up to 20 unfinished issues, triage and backlog included, across the repository's
+                           Linear team, GitHub repository or Beads database, whose title or body contains any of the
+                           words of 4 or more letters, those containing the most first: ID, status and title;
+                           --json: the issues as list --json prints them, with their bodies
   scopes [--json]          Print the issue lists the tracker offers, default first: each one's ID, label and group,
                            a project's milestones grouped under it
   list [<scope>] [--json]  Print the open issues listed in a scope, or the default one: ID, status and title
@@ -110,6 +120,8 @@ Commands:
   status <id> <status>     Set the issue's status and announce the change; refuse a status its tracker can't set.
                            The statuses: ${STATUSES.join(", ")}. On GitHub, done closes the issue as completed,
                            canceled closes it as not planned, and any other status reopens it
+  priority <id> <priority> Set the issue's priority and announce the change; refuse a tracker whose issues have no
+                           priority, as GitHub's. The priorities: ${PRIORITY_NAMES.join(", ")}
   start <id>               Mark the issue in progress, assigning the person where the tracker does, and announce the change
   edit <id> --body-file <file> --body-hash <hash>
                            Save the file, or standard input when <file> is -, as the issue's body and announce the
@@ -169,15 +181,16 @@ async function tracker(args) {
   else console.log([kind, name, team, repo].filter(Boolean).join("\t"));
 }
 
-async function foundIssue(id) {
-  const issue = await (await currentTracker()).get(id);
+async function foundIssue(id, tracker = null) {
+  const issue = await (tracker ?? (await currentTracker())).get(id);
   if (!issue) throw new Refusal(`${id}: not found`);
   return issue;
 }
 
-function issueText(issue) {
+function issueText(issue, { prioritized }) {
   const fields = [
     ["Status", issue.status],
+    ["Priority", prioritized && PRIORITIES[issue.priority]],
     ["Labels", issue.labels.join(", ")],
     ["Blocked by", issue.blockedBy.join(", ")],
     ["Blocks", (issue.blocks ?? []).join(", ")],
@@ -202,9 +215,12 @@ function issueText(issue) {
 async function show(args) {
   const [id, ...rest] = args.filter((arg) => arg !== "--json");
   if (!id || rest.length || id.startsWith("-")) throw new UsageError("show needs one issue ID");
-  const issue = await foundIssue(id);
+  const tracker = await currentTracker();
+  const issue = await foundIssue(id, tracker);
   console.log(
-    args.includes("--json") ? JSON.stringify({ ...issue, bodyHash: bodyHash(issue.body) }) : issueText(issue),
+    args.includes("--json")
+      ? JSON.stringify({ ...issue, bodyHash: bodyHash(issue.body) })
+      : issueText(issue, { prioritized: tracker.prioritized !== false }),
   );
 }
 
@@ -323,34 +339,30 @@ async function auth([kind, ...rest]) {
   await check();
 }
 
-const MAX_SIMILAR_ISSUES = 10;
-const MIN_MATCHED_WORD_LENGTH = 4;
-const titleWords = (text) =>
-  new Set(
-    text
-      .toLowerCase()
-      .split(/[^\p{L}\p{N}]+/u)
-      .filter((word) => word.length >= MIN_MATCHED_WORD_LENGTH),
-  );
-
-function similarIssues(issues, searchWords) {
-  const wanted = titleWords(searchWords.join(" "));
-  return issues
-    .map((issue) => ({ issue, shared: [...titleWords(issue.title)].filter((word) => wanted.has(word)).length }))
-    .filter(({ shared }) => shared > 0)
-    .sort((a, b) => b.shared - a.shared)
-    .slice(0, MAX_SIMILAR_ISSUES)
-    .map(({ issue: { id, title, status } }) => ({ id, title, status }));
+async function teams(args) {
+  if (args.some((arg) => arg !== "--json")) throw new UsageError("teams takes only --json");
+  const linearTeamList = await linearTeams();
+  if (args.includes("--json")) console.log(JSON.stringify(linearTeamList));
+  else for (const { key, name } of linearTeamList) console.log(`${key}\t${name}`);
 }
+
+const MAX_SIMILAR_ISSUES = 10;
 
 async function context(searchWords) {
   const tracker = await currentTracker();
   await AUTH_CHECKS[tracker.kind]();
-  const [labels, issues] = await Promise.all([tracker.labels?.() ?? null, tracker.list()]);
+  const [labels, matches] = await Promise.all([tracker.labels?.() ?? null, tracker.search(searchWords)]);
+  const similarIssues = matches.slice(0, MAX_SIMILAR_ISSUES).map(({ id, title, status }) => ({ id, title, status }));
   const { kind, name, team = null, repo = null } = tracker;
-  console.log(
-    JSON.stringify({ tracker: { kind, name, team, repo }, labels, similarIssues: similarIssues(issues, searchWords) }),
-  );
+  console.log(JSON.stringify({ tracker: { kind, name, team, repo }, labels, similarIssues }));
+}
+
+async function search(args) {
+  const words = args.filter((arg) => arg !== "--json");
+  if (!words.length) throw new UsageError("search needs at least one word");
+  const issues = await (await currentTracker()).search(words);
+  if (args.includes("--json")) console.log(JSON.stringify(issues));
+  else for (const { id, status, title } of issues) console.log([id, status, title].join("\t"));
 }
 
 // A tracker with one list has no scopes; it stands in for that list.
@@ -538,6 +550,16 @@ async function status(args) {
   console.log(`Set ${issue.id} to ${newStatus}`);
 }
 
+async function priority(args) {
+  if (args.length !== 2 || args.some((arg) => arg.startsWith("-")))
+    throw new UsageError("priority needs an issue ID and a priority");
+  const [id, priorityName] = args;
+  const priorityValue = PRIORITY_NAMES.indexOf(priorityName);
+  if (priorityValue < 0) throw new UsageError(`priority ${priorityName} isn't one of ${PRIORITY_NAMES.join(", ")}`);
+  const issue = await refusingChanges(async () => setIssuePriority(await currentTracker(), id, priorityValue));
+  console.log(`Set ${issue.id}'s priority to ${priorityName}`);
+}
+
 async function start(args) {
   if (args.length !== 1 || args[0].startsWith("-")) throw new UsageError("start needs one issue ID");
   const issue = await refusingChanges(async () => startIssue(await currentTracker(), args[0]));
@@ -713,7 +735,9 @@ const COMMANDS = {
   setting,
   config: configCommand,
   auth,
+  teams,
   context,
+  search,
   scopes,
   list,
   "publish-scope": publishScopeCommand,
@@ -724,6 +748,7 @@ const COMMANDS = {
   worktree,
   merge,
   status,
+  priority,
   start,
   edit,
   check,

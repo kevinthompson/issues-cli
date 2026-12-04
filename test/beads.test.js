@@ -69,7 +69,6 @@ async function trackerWith(t, records, { installed = true, initialized = true, c
             .filter((each) => (!type || each.issue_type === type) && (!parent || each.parent === parent))
             .map((each) => {
               const listed = { ...each };
-              delete listed.description;
               delete listed.dependencies;
               return listed;
             }),
@@ -390,6 +389,25 @@ describe("Beads tracker blockers", () => {
       /bd-1 isn't blocked by bd-3/,
     );
     assert.deepEqual(depCommands(commands), []);
+  });
+});
+
+describe("Beads tracker search", () => {
+  test("finds unfinished issues, deferred ones included, by title or description, leaving closed ones out", async (t) => {
+    const { tracker } = await trackerWith(t, [
+      record("bd-1", { description: "Search the database" }),
+      record("bd-2", { status: "deferred", description: "Search later" }),
+      record("bd-3", { status: "closed", description: "Search done" }),
+      record("bd-4", { description: "Unrelated" }),
+    ]);
+    const found = await tracker.search(["search"]);
+    assert.deepEqual(
+      found.map((issue) => [issue.id, issue.status, issue.body]),
+      [
+        ["bd-1", "todo", "Search the database"],
+        ["bd-2", "backlog", "Search later"],
+      ],
+    );
   });
 });
 

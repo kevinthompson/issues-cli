@@ -143,6 +143,33 @@ describe("GitHub tracker statuses", () => {
   });
 });
 
+describe("GitHub tracker search", () => {
+  test("reads the open issues with their bodies and finds those holding the words", async (t) => {
+    const queries = [];
+    stubHost(t, {
+      exec: async (command, args) => {
+        if (command === "git") return { code: 1, stdout: "", stderr: "" };
+        queries.push(args.find((arg) => arg.startsWith("query=")));
+        const nodes = [
+          { ...issueNode(1), body: "Search the repository" },
+          { ...issueNode(2), body: "Unrelated" },
+        ];
+        const data = { repository: { issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } };
+        return { code: 0, stdout: JSON.stringify({ data }), stderr: "" };
+      },
+    });
+    const tracker = await githubTracker({ root: "/repository", on: null }, { repo: REPO });
+    const found = await tracker.search(["search"]);
+    assert.deepEqual(
+      found.map((issue) => [issue.id, issue.body]),
+      [["#1", "Search the repository"]],
+    );
+    assert.equal(queries.length, 1);
+    assert.match(queries[0], /states: \[OPEN\]/);
+    assert.match(queries[0], /\bbody\b/);
+  });
+});
+
 describe("GitHub tracker pull request checks", () => {
   test("report failing checks from the last commit's check rollup, or null without checks", async (t) => {
     const { tracker } = await trackerWith(t, [

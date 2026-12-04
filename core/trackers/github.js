@@ -10,6 +10,7 @@ import { exec } from "../host.js";
 import { mainCheckout } from "../repository.js";
 import { ghMissing, ghLoggedOut, ghFailed } from "./problems.js";
 import { refuseUnknownLabels } from "./labels.js";
+import { bestMatches, searchedWords } from "./search.js";
 
 /** @typedef {import("./index.js").Issue} Issue */
 /** @typedef {import("./index.js").Tracker} Tracker */
@@ -78,11 +79,16 @@ const ISSUE_FIELDS = `number title url createdAt updatedAt closedAt state stateR
 /**
  * @param {string} state
  * @param {string} orderBy
+ * @param {string} [extraFields]
  */
-const ISSUES = (state, orderBy) => `query($owner: String!, $name: String!, $first: Int!, $after: String) {
+const ISSUES = (
+  state,
+  orderBy,
+  extraFields = "",
+) => `query($owner: String!, $name: String!, $first: Int!, $after: String) {
   repository(owner: $owner, name: $name) { issues(states: [${state}], first: $first, after: $after,
     orderBy: { field: ${orderBy}, direction: DESC }) {
-    pageInfo { hasNextPage endCursor } nodes { ${ISSUE_FIELDS} } } } }`;
+    pageInfo { hasNextPage endCursor } nodes { ${ISSUE_FIELDS} ${extraFields} } } } }`;
 const ISSUE = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { issue(number: $number) { ${ISSUE_FIELDS} body
     blocking(first: ${BLOCKERS}) { nodes { ${RELATED_ISSUE_FIELDS} } }
@@ -481,6 +487,16 @@ export async function githubTracker({ root: projectRoot, on }, setting) {
     deferred: () => ["done", "canceled"],
     recentlyClosed: RECENTLY_CLOSED,
     get,
+    // GitHub's own search lags behind new issues, so the open issues are read with their bodies and matched here.
+    async search(words) {
+      const wanted = searchedWords(words);
+      if (!wanted.length) return [];
+      const nodes = await issuePages(ISSUES("OPEN", "CREATED_AT", "body"), { pages: MAX_PAGES, size: PAGE_SIZE });
+      return bestMatches(
+        nodes.map((node) => toIssue(node, repo)),
+        wanted,
+      );
+    },
     labels,
     // A new body only saves over the body `issue` was read with, so edits made on GitHub meanwhile are
     // never overwritten. Priority and order have nowhere to go.
