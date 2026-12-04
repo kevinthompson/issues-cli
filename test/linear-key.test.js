@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, test } from "node:test";
+import { appHome } from "../cli/herdr.js";
 import { linearClient, linearKeyPath, saveLinearKey } from "../mod/trackers/linear.js";
 import { forgetLookups } from "../mod/lookups.js";
 import { defaults, stubHerdr } from "./support/herdr.js";
@@ -29,9 +30,11 @@ function stubSecurity(t, answer = null) {
   });
 }
 
-function writeKeyFile(text) {
-  mkdirSync(dirname(linearKeyPath()), { recursive: true });
-  writeFileSync(linearKeyPath(), text);
+const unmovedKeyPath = () => join(appHome(), "linear.json");
+
+function writeKeyFile(text, path = linearKeyPath()) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text, { mode: 0o644 });
 }
 
 const keyFile = () => JSON.parse(readFileSync(linearKeyPath(), "utf8"));
@@ -41,6 +44,7 @@ const saveKeychainKey = (apiKey) => saveKeychainPassword("herdr-issues", "linear
 
 beforeEach(() => {
   rmSync(linearKeyPath(), { force: true });
+  rmSync(unmovedKeyPath(), { force: true });
   clearKeychain();
   forgetLookups();
 });
@@ -136,6 +140,23 @@ describe("linearClient", () => {
     assert.equal(await authorizationSent(t), "lin_api_file");
   });
 
+  describe("with a key file an earlier version kept in Herdr's folder", () => {
+    test("moves it to the key file, readable only by the person, and uses its key", async (t) => {
+      writeKeyFile(JSON.stringify({ apiKey: "lin_api_unmoved", note: "kept" }), unmovedKeyPath());
+      assert.equal(await authorizationSent(t), "lin_api_unmoved");
+      assert.deepEqual(keyFile(), { apiKey: "lin_api_unmoved", note: "kept" });
+      assert.equal(keyFileMode(), "600");
+      assert.equal(existsSync(unmovedKeyPath()), false);
+    });
+
+    test("uses the key file's key and leaves the old file alone when both exist", async (t) => {
+      writeKeyFile(JSON.stringify({ apiKey: "lin_api_file" }));
+      writeKeyFile(JSON.stringify({ apiKey: "lin_api_unmoved" }), unmovedKeyPath());
+      assert.equal(await authorizationSent(t), "lin_api_file");
+      assert.deepEqual(JSON.parse(readFileSync(unmovedKeyPath(), "utf8")), { apiKey: "lin_api_unmoved" });
+    });
+  });
+
   describe("with a key an earlier version saved in the Keychain", () => {
     test("moves it to the key file, readable only by the person, and deletes the Keychain item", async (t) => {
       saveKeychainKey("lin_api_keychain");
@@ -220,7 +241,7 @@ describe("linearClient", () => {
 
   test("reports a missing key in the key file and LINEAR_API_KEY", async () => {
     await assert.rejects(linearClient(), {
-      message: "No Linear API key in ~/.config/herdr-app/linear.json or LINEAR_API_KEY",
+      message: "No Linear API key in ~/.config/issues/linear.json or LINEAR_API_KEY",
       fix: /"apiKey".*LINEAR_API_KEY/,
     });
   });
@@ -233,7 +254,7 @@ describe("linearClient", () => {
   test("reports a key file that isn't valid JSON", async () => {
     writeKeyFile("{ not json");
     await assert.rejects(linearClient(), {
-      message: "Couldn't read the Linear API key from ~/.config/herdr-app/linear.json (it isn't valid JSON)",
+      message: "Couldn't read the Linear API key from ~/.config/issues/linear.json (it isn't valid JSON)",
     });
   });
 
@@ -242,7 +263,7 @@ describe("linearClient", () => {
     stubLinear(t, { accepts: false });
     const linear = await linearClient();
     const refused = await linear("query { viewer { id } }").catch((e) => e);
-    assert.equal(refused.message, "Linear refused the API key in ~/.config/herdr-app/linear.json");
+    assert.equal(refused.message, "Linear refused the API key in ~/.config/issues/linear.json");
     assert.doesNotMatch(refused.fix, /Keychain|security add/);
   });
 });
