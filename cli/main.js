@@ -47,7 +47,7 @@ Commands:
   config clear <key> [--all]
                            Remove one of set's keys from the repository's entry, or the top level with --all, so the
                            top level's value or the default applies
-  config views [--json]    Print the saved Linear views the panel offers beside the team's lists: each name and URL
+  config views [--json]    Print the saved Linear views listed beside the team's lists: each name and URL
   config view add <name> <url>
                            Save a Linear view, https://linear.app/<workspace>/view/<view>, under a name, replacing a
                            view by that name and renaming one with that URL
@@ -57,17 +57,17 @@ Commands:
                            refuse a repository whose tracker isn't Linear
   auth <tracker>           Check the credentials a tracker needs are present: linear (an API key), github (gh logged in)
                            or beads (bd installed and a database in the main checkout); print the fix when they aren't
-  auth beads --init        Make the main checkout's Beads database when it has none, as the panel's setup view does,
+  auth beads --init        Make the main checkout's Beads database when it has none,
                            named with the initials of the checkout's folder name, then check as auth beads does
   context [<words>...]     Print, as JSON, what /issues:create checks before writing: the tracker, after checking its
                            credentials as auth does, its labels (Linear's and GitHub's; null for Beads) and up to 10
                            of its listed issues whose titles share the most words with <words>
-  scopes [--json]          Print the issue lists the panel can show, default first: each one's ID, label and group,
+  scopes [--json]          Print the issue lists the tracker offers, default first: each one's ID, label and group,
                            a project's milestones grouped under it
-  list [<scope>] [--json]  Print the open issues the panel lists in a scope, or the default one: ID, status and title
+  list [<scope>] [--json]  Print the open issues listed in a scope, or the default one: ID, status and title
   publish-scope [<scope>] [--source <name>]
                            Publish a scope, or the default one, as the issues listed for the repository, which Claude
-                           sessions in it are told; --source names the publisher, such as "the Herdr issues panel".
+                           sessions in it are told; --source names the publisher, such as the client's name.
                            A tracker with one list has no scope to publish
   publish-open (<id> | --none) [--source <name>]
                            Publish the issue open in this checkout, which Claude sessions in it are told; --none: no
@@ -75,7 +75,7 @@ Commands:
   published                Print, as JSON, what is published for this checkout: { repo, checkout, scope, open }, repo
                            being the main checkout, scope the repository's published scope and open the open issue,
                            whose root names its checkout; each null when nothing is published
-  announce-change          Tell every issues panel that an issue changed, so it refreshes its list
+  announce-change          Tell clients watching ~/.config/issues that an issue changed, so they refresh
   finish <id> [--canceled | --discarded] [--checks-recorded]
                            End a finished issue session: check its work is finished (nothing uncommitted, and the
                            branch merged into main or, with onApproval pull-request, pushed with an open pull request
@@ -99,23 +99,23 @@ Commands:
                            switch it to main first, and back to the branch if the merge fails
   merge --check <id>       Make every check merge makes, including a trial merge that changes no checkout, and change
                            nothing: exit 0 when merge would go through, else print merge's refusal and exit 1
-  merge --verified <id>    Once main is verified after a merge that needed it, mark the issue done, refresh the panels
+  merge --verified <id>    Once main is verified after a merge that needed it, mark the issue done, announce the change
                            and push main when pushAfterMerge is true; refuse, changing nothing, unless the issue's
                            branch is merged into main
-  status <id> <status>     Set the issue's status and refresh the panels; refuse a status its tracker can't set.
+  status <id> <status>     Set the issue's status and announce the change; refuse a status its tracker can't set.
                            The statuses: ${STATUSES.join(", ")}. On GitHub, done closes the issue as completed,
                            canceled closes it as not planned, and any other status reopens it
-  start <id>               Mark the issue in progress, assigning the person where the tracker does, and refresh the panels
+  start <id>               Mark the issue in progress, assigning the person where the tracker does, and announce the change
   edit <id> --body-file <file> --body-hash <hash>
-                           Save the file, or standard input when <file> is -, as the issue's body and refresh the
-                           panels; <hash> is the bodyHash show --json
+                           Save the file, or standard input when <file> is -, as the issue's body and announce the
+                           change; <hash> is the bodyHash show --json
                            printed, and the edit is refused, changing nothing, when the body changed since then
   check <id> [--except <n>]...
                            Check every unchecked task-list item (- [ ]) in the issue's body, save it as edit does and
-                           refresh the panels, printing the items checked; --except <n>: leave the nth unchecked item,
+                           announce the change, printing the items checked; --except <n>: leave the nth unchecked item,
                            counting from 1 in body order, unchecked. A body with nothing to check is left as it is
   label <id> [--add <name>]... [--remove <name>]...
-                           Add and remove the issue's labels by name, keeping its others, and refresh the panels;
+                           Add and remove the issue's labels by name, keeping its others, and announce the change;
                            refuse, changing nothing, a name the tracker has no label by. A Linear label in a group
                            is named "group > name"
 
@@ -280,7 +280,7 @@ const AUTH_CHECKS = {
   },
 };
 
-// Makes the main checkout's Beads database as the panel's setup view does, leaving one that exists as it is.
+// Makes the main checkout's Beads database, leaving one that exists as it is.
 async function initializeMissingBeads() {
   const { root, on } = await currentProject();
   const main = await mainCheckout(root, on);
@@ -354,7 +354,7 @@ function listedScopeId(tracker, scopeId) {
   return tracker.scopes ? scopeId : undefined;
 }
 
-// The panel's Backlog group, collapsed at first, still holds open issues, so they're listed too.
+// The Backlog group, which trackers defer, still holds open issues, so they're listed too.
 const OPEN_GROUPS_TO_LOAD = new Set(["backlog"]);
 
 async function list(args) {

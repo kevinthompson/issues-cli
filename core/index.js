@@ -1,5 +1,5 @@
-// Everything core/ offers its runners in one module: the entry the mod's bundle (scripts/build-mod-core.js) is
-// built from. The runner provides the host (host.js) before calling any of it.
+// Everything core/ offers its runners in one module: the package's main entry. The runner provides the host
+// (host.js) before calling any of it.
 export * from "./config-folder.js";
 export * from "./file-key.js";
 export * from "./issue.js";

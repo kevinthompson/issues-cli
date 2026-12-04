@@ -15,7 +15,6 @@ function refuseRemote(on) {
 }
 
 export const home = () => homedir();
-export const appHome = () => process.env.HERDR_APP_HOME || join(homedir(), ".config/herdr-app");
 
 export function exec(command, args = [], { cwd, on = null, timeout = DEFAULT_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
@@ -50,4 +49,4 @@ export async function writeTextFile(path, text, expected) {
 
 export const folderNames = (path) => readdir(path);
 
-export const nodeHost = { exec, readTextFile, writeTextFile, folderNames, home, appHome };
+export const nodeHost = { exec, readTextFile, writeTextFile, folderNames, home };

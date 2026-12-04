@@ -32,7 +32,7 @@ async function setting(t, repository, key) {
 }
 
 // Retired settings: the model and effort of the background agent that used to write issues, and the model, effort
-// and appended prompt of the Claude sessions the panel used to start, which worktreeCommand replaced. Values they
+// and appended prompt of the agent sessions an earlier client started, which worktreeCommand replaced. Values they
 // once refused still load.
 const retired = {
   createModel: "haiku",

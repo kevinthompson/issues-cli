@@ -1,5 +1,5 @@
 // Changes an issue through its tracker for `issues status`, `issues start`, `issues edit`, `issues check` and
-// `issues label`, then tells every panel, so a change made from a Claude session shows at once without the hook that
+// `issues label`, then announces the change, so a change made from a Claude session shows at once without the hook that
 // watches gh, bd and Linear's MCP calls. Each throws a ChangeRefusal, having changed nothing, for a read-only tracker,
 // an unknown issue, a status the tracker can't set, a body that changed since its caller read it or an unchecked item
 // number the body doesn't have; the tracker itself refuses an unknown label.

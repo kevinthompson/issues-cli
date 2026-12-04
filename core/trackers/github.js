@@ -199,7 +199,7 @@ function toIssue(node, repo) {
 /** @type {string | null} */
 let viewerLogin = null;
 
-// Each main checkout's origin repository as "owner/name", looked up once while the mod runs; a failed
+// Each main checkout's origin repository as "owner/name", looked up once while the process runs; a failed
 // lookup is forgotten so the next refresh asks again.
 /** @type {Map<string, Promise<string>>} */
 const originRepositories = new Map();

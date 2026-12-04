@@ -1,18 +1,9 @@
 #!/usr/bin/env node
-// The issues CLI: runs core/'s modules, the same ones the Herdr issues panel bundles, with the Node host
-// (cli/node-host.js), so scripts and skills share the panel's rules. A node older than 22.15, which lacks
-// module.registerHooks, reruns the CLI with a newer node from later on the PATH (cli/relaunch.js).
-import * as nodeModule from "node:module";
-import { fileURLToPath } from "node:url";
+// The issues CLI: runs core/'s modules, the same ones clients bundle, with the Node host (cli/node-host.js), so
+// scripts and clients share the same rules.
+import { setHost } from "../core/host.js";
+import { nodeHost } from "../cli/node-host.js";
+import { main } from "../cli/main.js";
 
-if (!nodeModule.registerHooks) {
-  const { relaunchWithNewerNode } = await import("../cli/relaunch.js");
-  process.exit(relaunchWithNewerNode(fileURLToPath(import.meta.url), process.argv.slice(2)));
-}
-
-const { setHost } = await import("../core/host.js");
-const { nodeHost } = await import("../cli/node-host.js");
 setHost(nodeHost);
-
-const { main } = await import("../cli/main.js");
 process.exitCode = await main(process.argv.slice(2));

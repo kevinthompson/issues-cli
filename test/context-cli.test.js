@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { defaults, stubHerdr } from "./support/herdr.js";
+import { defaults, stubHost } from "./support/host.js";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 import { forgetLookups } from "../core/lookups.js";
 import { settingsPath } from "../core/trackers/setting.js";
@@ -38,7 +38,7 @@ function githubRepository(t, { labels = [], nodes = [], loggedIn = true } = {}) 
   mkdirSync(join(settingsPath(), ".."), { recursive: true });
   writeFileSync(settingsPath(), JSON.stringify({ repos: { [repository]: { tracker: "github", repo: REPO } } }));
   const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
-  stubHerdr(t, {
+  stubHost(t, {
     exec: async (command, args, options) => {
       if (command !== "gh") return defaults.exec(command, args, options);
       if (args[0] === "auth") return loggedIn ? ok("") : { code: 1, stdout: "", stderr: "not logged in" };
@@ -77,7 +77,7 @@ test("context prints the tracker and its labels", async (t) => {
 test("context lists the issues sharing the most title words first, ignoring short words", async (t) => {
   githubRepository(t, {
     nodes: [
-      issueNode(1, "Show the panel's poll interval"),
+      issueNode(1, "Show the list's poll interval"),
       issueNode(2, "Write issues in the background"),
       issueNode(3, "Write issues on a configurable model in the background"),
       issueNode(4, "Fix a typo in the README"),

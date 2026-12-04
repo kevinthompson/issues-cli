@@ -1,14 +1,14 @@
-// The context the issues tools share through ~/.config/issues, whose format this module alone defines: the panel
-// publishes through it in-process, and the issues CLI runs it for every other client, including the issues plugin's
-// hooks, which read and touch these files only through `issues`. The folder holds three of them:
-// - scope/<key>.json, keyed by the repository's main checkout: the issues a panel lists for the repository,
+// The context the issues tools share through ~/.config/issues, whose format this module alone defines: a client
+// that bundles core/ publishes through it in-process, and the issues CLI runs it for every other client, which reads
+// and touches these files only through `issues`. The folder holds three of them:
+// - scope/<key>.json, keyed by the repository's main checkout: the issues a client lists for the repository,
 //   { source, repo, tracker, team, scope: { id, kind, label, project: { name, url }, milestone: { name } } },
 //   id being the scope's ID for `issues list`;
-// - open.json, the issue a panel has open: { source, root, id, title, link }, root being the checkout it shows, or
+// - open.json, the issue a client has open: { source, root, id, title, link }, root being the checkout it shows, or
 //   null while it shows its list;
-// - changed, the stamp panels watch for issues changed outside them.
-// source names the publisher, such as a panel in a terminal app, and is left out when the publisher names none.
-// It uses only the host's commands and text files, nothing particular to Herdr.
+// - changed, the stamp clients watch for issues changed outside them.
+// source names the publisher, and is left out when the publisher names none. It uses only the host's commands and
+// text files.
 import { exec, readTextFile, writeTextFile } from "./host.js";
 import { configFolder } from "./config-folder.js";
 import { fileKey } from "./file-key.js";
@@ -72,7 +72,7 @@ export async function publishScope(repo, tracker, scopeId, source) {
 /** @type {string | undefined} */
 let publishedOpenIssue;
 
-// Publishes the issue a panel shows, or a null root when it shows its list. Writes only an issue that changed.
+// Publishes the issue a client shows, or a null root when it shows its list. Writes only an issue that changed.
 /** @param {string | null} root @param {Issue | null} issue @param {string} [source] */
 export async function publishOpenIssue(root, issue, source) {
   const text = JSON.stringify(
@@ -105,7 +105,7 @@ export async function readSharedContext(repo) {
   };
 }
 
-// Tells every panel watching the folder that an issue changed outside it.
+// Tells every client watching the folder that an issue changed outside it.
 export async function touchChangedStamp() {
   await exec("mkdir", ["-p", configFolder()]);
   await exec("touch", [changedStampPath()]);

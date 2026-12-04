@@ -1,4 +1,4 @@
-// Each repository's choice of tracker, in ~/.config/issues/issues.json, which `issues config` and the panel write. Repositories
+// Each repository's choice of tracker, in ~/.config/issues/issues.json, which `issues config` and clients write. Repositories
 // are keyed by their main checkout's path, ~ for the home folder, so worktrees share their repository's choice:
 // { "approval": "auto",                                             what every repository without its own uses
 //   "repos": {
@@ -24,16 +24,15 @@
 // an entry's winning, is the folder `issues worktree` puts new checkouts under, ~ for the home folder;
 // worktreeFolder resolves it, ~/.local/share/issues/worktrees without either.
 // Keys it doesn't know, such as the retired workModel, workEffort and workPrompt, are ignored and kept when an entry
-// is saved. That includes the settings only the panel uses, such as close, pollSeconds and spaceName, which live in
-// the panel's own file (panel-settings.js); the panel moves any it finds here with heldSettings and removeSettings.
+// is saved. That includes settings a client keeps in its own file, which it moves out of this one with heldSettings
+// and removeSettings.
 // The file holds no secrets, so it can be shared between machines; Linear's API key stays in linear.json.
-// An earlier version kept the file in ~/.config/herdr-app, and the first read that finds it only there moves it.
-// Without an entry, a repository uses Linear. Only this computer's repositories have entries. The panel's setup
-// view (setup.js) writes an entry too, with saveSetupChoices, and its settings view (settings.js) changes an entry's
-// tracker with saveTrackerChoice, its approval settings and pushAfterMerge with saveApprovalSettings, and its
-// worktreeSetup with saveRepositorySettings; it changes the top level with saveTopLevelSettings. `issues config`
-// (cli/config.js) saves through the same functions, and adds and removes views with saveView and removeView.
-import { appHome, exec, home, readTextFile, writeTextFile } from "../host.js";
+// Without an entry, a repository uses Linear. Only this computer's repositories have entries. A client writes an
+// entry with saveSetupChoices, changes an entry's tracker with saveTrackerChoice, its approval settings and
+// pushAfterMerge with saveApprovalSettings, and its worktreeSetup with saveRepositorySettings, and changes the top
+// level with saveTopLevelSettings. `issues config` (cli/config.js) saves through the same functions, and adds and
+// removes views with saveView and removeView.
+import { exec, home, readTextFile, writeTextFile } from "../host.js";
 import { configFolder } from "../config-folder.js";
 import { mainCheckout } from "../repository.js";
 import { cachedLookup, forgetLookups } from "../lookups.js";
@@ -74,7 +73,6 @@ import { badApprovalSetting, badSetting, settingsUnreadable } from "./problems.j
  */
 
 export const settingsPath = () => `${configFolder()}/issues.json`;
-const unmovedSettingsPath = () => `${appHome()}/issues.json`;
 const TRACKERS = ["linear", "github", "beads"];
 export const APPROVALS = ["ask", "auto"];
 export const DEFAULT_APPROVAL = "ask";
@@ -119,15 +117,8 @@ async function run(command, args) {
   if (result.code !== 0) throw new Error(`${command} ${args.join(" ")} failed: ${result.stderr.trim()}`);
 }
 
-// The settings file's text, after moving an earlier version's file to settingsPath when only that one exists;
-// null when neither exists.
-async function readSettingsText() {
-  const text = await readTextOrNull(settingsPath());
-  if (text !== null || (await readTextOrNull(unmovedSettingsPath())) === null) return text;
-  await run("mkdir", ["-p", configFolder()]);
-  await run("mv", ["-n", unmovedSettingsPath(), settingsPath()]);
-  return readTextOrNull(settingsPath());
-}
+// The settings file's text, or null when it doesn't exist.
+const readSettingsText = () => readTextOrNull(settingsPath());
 
 /**
  * @param {string} text
@@ -286,7 +277,7 @@ const defaultOnApproval = async (main) => ((await hasGitHubOrigin(main)) ? "pull
 
 export const APPROVAL_KEYS = ["approval", "onApproval", "waitForChecks"];
 const RETIRED_APPROVAL_KEYS = ["merge", "complete"];
-// The approval settings and pushAfterMerge, which setup and the settings view ask about together.
+// The approval settings and pushAfterMerge, which are saved together.
 export const APPROVAL_QUESTION_KEYS = [...APPROVAL_KEYS, "pushAfterMerge"];
 
 // Where the repository's approval, onApproval, waitForChecks and pushAfterMerge come from: { entry, topLevel,
@@ -554,8 +545,8 @@ export async function saveTopLevelSettings(changes) {
 const keysWhere = (source, keep) => Object.fromEntries(Object.entries(source ?? {}).filter(([key]) => keep(key)));
 
 // The keys among `topLevelKeys` that issues.json's top level sets and among `entryKeys` that each entry sets, as
-// { topLevel, repos }, where repos holds only the entries that set one; null when it sets none. The panel moves
-// these to its own file (panel-settings.js).
+// { topLevel, repos }, where repos holds only the entries that set one; null when it sets none. A client moves
+// these to its own file.
 /**
  * @param {string[]} topLevelKeys
  * @param {string[]} entryKeys

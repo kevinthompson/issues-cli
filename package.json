@@ -1,22 +1,40 @@
 {
-  "private": true,
+  "name": "issues-cli",
+  "version": "1.0.0",
+  "description": "Work issues in Linear, GitHub Issues or Beads from the command line, with the rules the issues tools share.",
+  "license": "MIT",
+  "repository": "github:kevinthompson/issues-cli",
   "type": "module",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "bin": {
+    "issues": "bin/issues"
+  },
+  "exports": {
+    ".": "./core/index.js",
+    "./host": "./core/host.js",
+    "./node-host": "./cli/node-host.js",
+    "./cli": "./cli/main.js",
+    "./bin/issues": "./bin/issues",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin/",
+    "cli/",
+    "core/"
+  ],
   "scripts": {
     "test": "node --test --import ./test/support/register.js \"test/**/*.test.js\"",
-    "typecheck": "[ -f mod/gpui-kit.d.ts ] || herdr-app check \"$PWD/mod\"; tsc -p mod/jsconfig.json && tsc -p core/jsconfig.json",
+    "typecheck": "tsc -p core/jsconfig.json",
     "format": "prettier --write . bin/issues",
     "format:check": "prettier --check . bin/issues",
     "lint": "eslint .",
     "prepare": "simple-git-hooks",
-    "build:plugin-cli": "node scripts/build-plugin-cli.js",
-    "check:plugin-cli": "node scripts/build-plugin-cli.js --check",
-    "build:mod-core": "node scripts/build-mod-core.js",
-    "check:mod-core": "node scripts/build-mod-core.js --check",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm run check:plugin-cli && npm run check:mod-core && npm test && scripts/check-shell"
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && scripts/check-shell"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "esbuild": "0.28.2",
     "eslint": "10.14.0",
     "globals": "17.14.0",
     "lint-staged": "17.6.0",

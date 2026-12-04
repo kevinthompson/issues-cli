@@ -2,8 +2,8 @@
 // it was created. The worktree is the branch's existing one, wherever it is, else a new checkout at
 // <worktreeFolder>/<repository>/<branch> (core/trackers/setting.js), where the repository's worktreeSetup command then
 // runs. Progress goes to stderr, leaving stdout for the result main.js prints. Given an issue rather than a branch, `issues worktree` first marks it
-// in progress when it's in triage, backlog or todo (main.js). Opening a space on the worktree is the panel's job
-// (mod/issue-space.js).
+// in progress when it's in triage, backlog or todo (main.js). Opening the worktree in an app is the
+// client's job.
 import { spawn } from "node:child_process";
 import { access, rename, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -129,7 +129,7 @@ async function checkoutFolder({ branch, isNew, main, common }) {
   return { path, created: true };
 }
 
-// The Herdr app starts commands without the person's shell profile, so the login shell supplies its PATH.
+// An app may start the CLI without the person's shell profile, so the login shell supplies its PATH.
 function runInLoginShell(command, cwd) {
   return new Promise((resolve) => {
     const shell = spawn(process.env.SHELL || "/bin/sh", ["-lc", command], { cwd, stdio: ["inherit", 2, "inherit"] });

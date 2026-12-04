@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, test } from "node:test";
 import { commitFile, createRepository, git, temporaryFolder } from "./support/repository.js";
-import { stubHerdrCountingAnnouncements } from "./support/herdr.js";
+import { stubHostCountingAnnouncements } from "./support/host.js";
 import { forgetLookups } from "../core/lookups.js";
 import { settingsPath } from "../core/trackers/setting.js";
 import {
@@ -18,7 +18,7 @@ import {
 beforeEach(() => forgetLookups());
 
 // A repository on main with a worktree on `feature` holding one commit main lacks, and a tracker that records
-// its updates; announcements counts the panel refreshes asked for.
+// its updates; announcements counts the change announcements.
 function setUp(t) {
   const folder = temporaryFolder(t);
   const repository = createRepository(folder);
@@ -32,7 +32,7 @@ function setUp(t) {
     },
   };
   const counts = { announcements: 0 };
-  stubHerdrCountingAnnouncements(t, counts, {});
+  stubHostCountingAnnouncements(t, counts, {});
   const issue = { id: "#7", branch: "feature" };
   return { repository, worktree, tracker, updates, counts, issue, project: { root: repository, on: null } };
 }

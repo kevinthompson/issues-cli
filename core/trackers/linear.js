@@ -4,7 +4,7 @@
 // default. The team's issues waiting in triage, its other issues and its saved views are scopes, and its
 // open projects are scopes too, each narrowed further to one of its milestones. Scopes other than a view and triage add the issues
 // completed or merged most recently.
-import { appHome, exec, readTextFile, writeTextFile } from "../host.js";
+import { exec, readTextFile, writeTextFile } from "../host.js";
 import { configFolder } from "../config-folder.js";
 import { mainCheckout } from "../repository.js";
 import { cachedLookup, forgetLookups } from "../lookups.js";
@@ -161,7 +161,7 @@ const REMOVE_LABEL = `mutation($id: String!, $labelId: String!) { issueRemoveLab
 /** @param {LinearLabel} label */
 const labelName = (label) => (label.parent ? `${label.parent.name} > ${label.name}` : label.name);
 
-// Linear's workflow state types, as the panel's statuses. Started states split in three: one named for
+// Linear's workflow state types, as STATUSES (issue.js). Started states split in three: one named for
 // review is In review, one named Merged is Done, and the rest are In progress.
 /** @type {Record<string, string[]>} */
 const STATUS_TYPES = {
@@ -229,30 +229,11 @@ function repoConfig(root, { team, views = {} }) {
 }
 
 export const linearKeyPath = () => `${configFolder()}/linear.json`;
-// Where an earlier version kept the key file, which reading the key moves to linearKeyPath.
-const unmovedKeyPath = () => `${appHome()}/linear.json`;
-
-// Where an earlier version kept the key, which reading the key moves to the key file.
-const KEYCHAIN_ITEM = ["-s", "herdr-issues", "-a", "linear"];
-
-// Runs macOS's `security` with `args`, resolving with its result, or null where it isn't installed.
-/** @param {string[]} args */
-async function security(args) {
-  const result = await exec("security", args).catch(noResult);
-  return !result || result.code === 127 ? null : result;
-}
-
-// The key an earlier version saved in the Keychain, or null when there's none or the Keychain can't be read.
-async function keychainKey() {
-  const found = await security(["find-generic-password", ...KEYCHAIN_ITEM, "-w"]);
-  return (found?.code === 0 && found.stdout.trim()) || null;
-}
 
 // The key file's text and fields, which are none when it's missing or isn't a JSON object.
 /** @returns {Promise<{ text: string | null, fields: Record<string, any>, valid: boolean }>} */
 async function readKeyFile() {
   const text = await readTextFile(linearKeyPath()).catch(noResult);
-  if (text === null && (await moveUnmovedKeyFile())) return readKeyFile();
   try {
     const fields = JSON.parse(text ?? "{}");
     return { text, fields: fields && typeof fields === "object" && !Array.isArray(fields) ? fields : {}, valid: true };
@@ -275,16 +256,6 @@ async function restrictKeyFile() {
   const restricted = await exec("chmod", ["600", path]);
   if (restricted.code !== 0)
     throw new Error(`Could not make ${path} readable only by you: ${restricted.stderr.trim()}`);
-}
-
-// Moves an earlier version's key file to linearKeyPath, readable only by the person, when only that one exists;
-// whether it moved one.
-async function moveUnmovedKeyFile() {
-  if ((await readTextFile(unmovedKeyPath()).catch(noResult)) === null) return false;
-  await run("mkdir", ["-p", configFolder()]);
-  await run("mv", ["-n", unmovedKeyPath(), linearKeyPath()]);
-  await restrictKeyFile();
-  return true;
 }
 
 // Writes the key to the key file, keeping its other fields, readable only by the person.
@@ -311,8 +282,7 @@ async function keyVariable() {
   return (fields.length >= 3 && fields.at(-2)?.trim()) || null;
 }
 
-// The key and the store it came from, `apiKey` in the key file else LINEAR_API_KEY, after moving a key an
-// earlier version saved in the Keychain to the key file when neither has one; null when there's none.
+// The key and the store it came from, `apiKey` in the key file else LINEAR_API_KEY; null when there's none.
 /** @typedef {{ apiKey: string, store: string }} StoredKey */
 const cachedApiKey = cachedLookup();
 const readApiKey = () =>
@@ -321,12 +291,7 @@ const readApiKey = () =>
     if (!keyFile.valid) throw linearKeyUnreadable("it isn't valid JSON");
     if (keyFile.fields.apiKey) return { apiKey: keyFile.fields.apiKey, store: LINEAR_KEY_FILE };
     const variableKey = await keyVariable();
-    if (variableKey) return { apiKey: variableKey, store: LINEAR_KEY_VARIABLE };
-    const movedKey = await keychainKey();
-    if (!movedKey) return null;
-    await saveInKeyFile(movedKey, keyFile);
-    await security(["delete-generic-password", ...KEYCHAIN_ITEM]);
-    return { apiKey: movedKey, store: LINEAR_KEY_FILE };
+    return variableKey ? { apiKey: variableKey, store: LINEAR_KEY_VARIABLE } : null;
   });
 
 // A function that asks Linear's API a query with the person's API key: (query, variables) → its data.
@@ -522,15 +487,15 @@ function toIssue(node, repoName) {
   };
 }
 
-// view ID → { filter, at }, and team key → { team, at }. Outlive each tracker, since the panel
-// makes a new one every refresh.
+// view ID → { filter, at }, and team key → { team, at }. Outlive each tracker, since a client
+// may make a new one every refresh.
 /** @type {Map<string, { filter: any, at: number }>} */
 const viewFilters = new Map();
 /** @type {Map<string, { team: LinearTeam, at: number }>} */
 const teams = new Map();
 
 // The team's name and its projects that aren't completed or canceled, with their milestones: { name,
-// projects }. A failure names the team by its key and lists no projects, so the panel's other scopes
+// projects }. A failure names the team by its key and lists no projects, so the tracker's other scopes
 // still work.
 /**
  * @param {string} teamKey
@@ -753,7 +718,7 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
     statuses: STATUSES,
     scopes,
     // An unknown scope, such as a view since removed from the config, lists the default.
-    // `loads` names the deferred groups to list too, those expanded in the panel.
+    // `loads` names the deferred groups to list too, such as those a client shows expanded.
     async list(scopeId, loads = new Set()) {
       const scope = findScope(scopes, scopeId)?.scope ?? scopes[0];
       return (await issuesIn(scope.id, loads)).map((node) => toIssue(node, repoName));

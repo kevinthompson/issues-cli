@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { defaults, stubHerdrCountingAnnouncements } from "./support/herdr.js";
+import { defaults, stubHostCountingAnnouncements } from "./support/host.js";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 import { forgetLookups } from "../core/lookups.js";
 import { settingsPath } from "../core/trackers/setting.js";
@@ -23,7 +23,7 @@ const record = {
 };
 
 // A repository tracked in Beads holding only the issue `record`, whose stubbed `bd` records each update; the
-// panel announcements are counted, and each herdr-app call recorded.
+// change announcements are counted.
 function beadsRepository(t) {
   const repository = createRepository(temporaryFolder(t));
   mkdirSync(join(repository, ".beads"));
@@ -31,15 +31,10 @@ function beadsRepository(t) {
   mkdirSync(join(settingsPath(), ".."), { recursive: true });
   writeFileSync(settingsPath(), JSON.stringify({ repos: { [repository]: { tracker: "beads" } } }));
   const updates = [];
-  const herdrCalls = [];
   const counts = { announcements: 0 };
   const ok = (value) => ({ code: 0, stdout: JSON.stringify(value), stderr: "" });
-  stubHerdrCountingAnnouncements(t, counts, {
+  stubHostCountingAnnouncements(t, counts, {
     exec: async (command, args, options) => {
-      if (command === "herdr-app") {
-        herdrCalls.push(args);
-        return ok({ spaces: [] });
-      }
       if (command !== "bd") return defaults.exec(command, args, options);
       if (args[0] === "version") return { code: 0, stdout: "bd version 1.3.4\n", stderr: "" };
       if (args[0] === "show")
@@ -49,7 +44,7 @@ function beadsRepository(t) {
     },
   });
   process.chdir(repository);
-  return { updates, counts, herdrCalls };
+  return { updates, counts };
 }
 
 async function run(t, args) {
@@ -61,7 +56,7 @@ async function run(t, args) {
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
-test("status sets the issue's status through its tracker and refreshes the panels", async (t) => {
+test("status sets the issue's status through its tracker and announces the change", async (t) => {
   const { updates, counts } = beadsRepository(t);
   const result = await run(t, ["status", record.id, "done"]);
   assert.equal(result.code, 0, result.err);
@@ -70,14 +65,7 @@ test("status sets the issue's status through its tracker and refreshes the panel
   assert.equal(counts.announcements, 1);
 });
 
-test("status done leaves Herdr's spaces alone", async (t) => {
-  const { herdrCalls } = beadsRepository(t);
-  const result = await run(t, ["status", record.id, "done"]);
-  assert.equal(result.code, 0, result.err);
-  assert.deepEqual(herdrCalls, []);
-});
-
-test("start marks the issue in progress through its tracker and refreshes the panels", async (t) => {
+test("start marks the issue in progress through its tracker and announces the change", async (t) => {
   const { updates, counts } = beadsRepository(t);
   const result = await run(t, ["start", record.id]);
   assert.equal(result.code, 0, result.err);

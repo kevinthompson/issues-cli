@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { defaults, stubHerdr } from "./support/herdr.js";
+import { defaults, stubHost } from "./support/host.js";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 import { forgetLookups } from "../core/lookups.js";
 import { settingsPath } from "../core/trackers/setting.js";
@@ -53,7 +53,7 @@ function githubRepository(t) {
   const repository = createRepository(temporaryFolder(t));
   mkdirSync(join(settingsPath(), ".."), { recursive: true });
   writeFileSync(settingsPath(), JSON.stringify({ repos: { [repository]: { tracker: "github", repo: REPO } } }));
-  stubHerdr(t, {
+  stubHost(t, {
     exec: async (command, args, options) => {
       if (command !== "gh") return defaults.exec(command, args, options);
       const issue = args.includes(`number=${ISSUE_NODE.number}`) ? ISSUE_NODE : null;

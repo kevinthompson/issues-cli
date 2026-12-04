@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { beforeEach, describe, test } from "node:test";
-import { stubHerdr } from "./support/herdr.js";
-import { clearKeychain, keychainPassword, saveKeychainPassword } from "./support/keychain.js";
+import { stubHost } from "./support/host.js";
 import { forgetLookups } from "../core/lookups.js";
 import { linearKeyPath } from "../core/trackers/linear.js";
 import { main } from "../cli/main.js";
@@ -30,7 +29,7 @@ async function auth(t, ...args) {
 // A `gh` whose `--version` and `auth status` exit with these codes, or that isn't installed when `installed` is false,
 // on a computer with Homebrew and no devbox.
 function stubGh(t, { installed = true, loggedIn = true } = {}) {
-  stubHerdr(t, {
+  stubHost(t, {
     exec: async (command, args) => {
       if (command === "brew") return { code: 0, stdout: "Homebrew 4.4.0", stderr: "" };
       if (command === "devbox")
@@ -45,19 +44,16 @@ function stubGh(t, { installed = true, loggedIn = true } = {}) {
   });
 }
 
-const keychainKey = () => keychainPassword("herdr-issues", "linear");
 const readLinearKey = () => JSON.parse(readFileSync(linearKeyPath(), "utf8")).apiKey;
 
 beforeEach(() => {
   rmSync(linearKeyPath(), { force: true });
-  clearKeychain();
   forgetLookups();
 });
 
 describe("issues auth linear", () => {
-  test("passes silently when linear.json holds an API key, whatever the Keychain holds", async (t) => {
+  test("passes silently when linear.json holds an API key", async (t) => {
     writeLinearKey(JSON.stringify({ apiKey: API_KEY }));
-    saveKeychainPassword("herdr-issues", "linear", "lin_api_other");
     const { code, output } = await auth(t, "linear");
     assert.equal(code, 0);
     assert.ok(!output.includes(API_KEY));
@@ -72,15 +68,6 @@ describe("issues auth linear", () => {
     assert.ok(!output.includes(API_KEY));
   });
 
-  test("moves a key in the Keychain to linear.json and passes silently", async (t) => {
-    saveKeychainPassword("herdr-issues", "linear", API_KEY);
-    const { code, output } = await auth(t, "linear");
-    assert.equal(code, 0);
-    assert.ok(!output.includes(API_KEY));
-    assert.equal(readLinearKey(), API_KEY);
-    assert.equal(keychainKey(), null);
-  });
-
   for (const [situation, text] of [
     ["linear.json is missing", null],
     ["linear.json has no apiKey", "{}"],
@@ -93,8 +80,7 @@ describe("issues auth linear", () => {
       assert.equal(code, 1);
       assert.match(output, /Linear API key (in|from) ~\/\.config\/issues\/linear\.json/);
       assert.match(output, /Settings → Account → Security & access/);
-      assert.match(output, /add it to that file yourself as `"apiKey"`/);
-      assert.doesNotMatch(output, /Keychain|security add/);
+      assert.match(output, /save it in `~\/\.config\/issues\/linear\.json` as `"apiKey"`/);
       assert.ok(!output.includes(API_KEY));
     });
   }

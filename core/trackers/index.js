@@ -1,8 +1,8 @@
-// A tracker is where a project's issues live. Every backend returns the same shapes, so the
-// panel never knows which one it is showing.
+// A tracker is where a project's issues live. Every backend returns the same shapes, so a
+// caller never needs to know which one it is using.
 //
 //   tracker.kind                "linear", "github" or "beads"
-//   tracker.name                shown in the panel's header
+//   tracker.name                the name to show for it
 //   tracker.team                the Linear team's key, for Linear
 //   tracker.repo                the GitHub repository, owner/name, for GitHub
 //   tracker.writable            whether update can save
@@ -106,7 +106,7 @@
  * @property {string | null} [delegateId]
  * @property {string | null} [delegate]
  * @property {string | null} [delegateAvatar]
- * @property {boolean} [bodyStale] The panel's: the list changed since the body loaded.
+ * @property {boolean} [bodyStale] Set by a client: the list changed since the body loaded.
  */
 
 /**
@@ -153,7 +153,7 @@
  */
 
 /**
- * The project a panel shows: its root and, outside a git repository, `on`.
+ * The project whose issues are read: its root and, outside a git repository, `on`.
  * @typedef {{ root: string, on?: string }} Project
  */
 

@@ -1,6 +1,6 @@
-// The bundled Lucide icon standing for a Linear project's icon. Linear names icons from its own set, such as
+// The Lucide icon name standing for a Linear project's icon. Linear names icons from its own set, such as
 // "Calendar", or gives an emoji shortcode such as ":rotating_light:", or nothing; each name in the table maps to
-// the closest Lucide icon in `mod/icons/`, ignoring case, and anything else gets the generic project icon.
+// the closest Lucide icon, ignoring case, and anything else gets the generic project icon.
 
 const LUCIDE_BY_LINEAR_NAME = new Map(
   Object.entries({

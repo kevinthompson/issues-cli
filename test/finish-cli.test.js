@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
-import { defaults, stubHerdr } from "./support/herdr.js";
+import { defaults, stubHost } from "./support/host.js";
 import { commitFile, createRepository, git, temporaryFolder } from "./support/repository.js";
 import { forgetLookups } from "../core/lookups.js";
 import { settingsPath } from "../core/trackers/setting.js";
@@ -10,16 +10,11 @@ import { main } from "../cli/main.js";
 
 const PULL_REQUEST_URL = "https://github.com/owner/name/pull/9";
 
-// Stubs herdr-app, hc and gh, recording each herdr-app and hc call; git runs. `pullRequest` is what gh pr view
-// prints for the branch, none when null, and `checks` what gh pr checks prints.
+// Stubs gh; git runs. `pullRequest` is what gh pr view prints for the branch, none when null, and `checks` what gh
+// pr checks prints.
 function stubTools(t, { pullRequest = null, checks = [] } = {}) {
-  const calls = [];
-  stubHerdr(t, {
+  stubHost(t, {
     exec: async (command, args, options) => {
-      if (command === "hc" || command === "herdr-app") {
-        calls.push([command, ...args]);
-        return { code: 0, stdout: "", stderr: "" };
-      }
       if (command === "gh" && args[1] === "view") {
         return pullRequest
           ? { code: 0, stdout: JSON.stringify(pullRequest), stderr: "" }
@@ -35,7 +30,6 @@ function stubTools(t, { pullRequest = null, checks = [] } = {}) {
       return defaults.exec(command, args, options);
     },
   });
-  return calls;
 }
 
 // A repository with `settings` in its issues.json entry and a worktree on the branch feature, with one commit main
@@ -75,12 +69,11 @@ const openPullRequest = (worktree) => ({
 
 beforeEach(() => forgetLookups());
 
-test("finish prints the final block and runs nothing in Herdr", async (t) => {
+test("finish prints the final block", async (t) => {
   inWorktree(t, { onApproval: "merge", close: "ask" });
-  const calls = stubTools(t);
+  stubTools(t);
   const { code, out } = await run(t, ["finish", "#72"]);
   assert.equal(code, 0);
-  assert.deepEqual(calls, []);
   assert.match(
     out,
     /End your final message with this block[^\n]*\n\n---\n\n## ✅ Session finished: #72\n\nMerged into main; nothing is uncommitted\.\n\n\*\*This session is finished\.\*\*\n\nWrite nothing after it\.$/,
@@ -92,20 +85,18 @@ test("finish in the main checkout prints the same block", async (t) => {
   const worktree = inWorktree(t, { onApproval: "merge", close: "auto" });
   const repository = git(worktree, "worktree", "list", "--porcelain").split("\n")[0].replace("worktree ", "");
   process.chdir(repository);
-  const calls = stubTools(t);
+  stubTools(t);
   const { code, out } = await run(t, ["finish", "#72"]);
   assert.equal(code, 0);
-  assert.deepEqual(calls, []);
   assert.match(out, /\*\*This session is finished\.\*\*/);
 });
 
 test("finish refuses uncommitted work, changing nothing", async (t) => {
   const worktree = inWorktree(t, { onApproval: "merge" });
   writeFileSync(join(worktree, "draft"), "unsaved\n");
-  const calls = stubTools(t);
+  stubTools(t);
   const { code, out, err } = await run(t, ["finish", "#72"]);
   assert.equal(code, 1);
-  assert.deepEqual(calls, []);
   assert.equal(out, "");
   assert.match(
     err,
@@ -115,19 +106,17 @@ test("finish refuses uncommitted work, changing nothing", async (t) => {
 
 test("finish refuses a branch that isn't merged into main when the repository merges locally", async (t) => {
   inWorktree(t, { onApproval: "merge" }, { merged: false });
-  const calls = stubTools(t, { pullRequest: { state: "OPEN", url: PULL_REQUEST_URL, headRefOid: "x" } });
+  stubTools(t, { pullRequest: { state: "OPEN", url: PULL_REQUEST_URL, headRefOid: "x" } });
   const { code, err } = await run(t, ["finish", "#72"]);
   assert.equal(code, 1);
-  assert.deepEqual(calls, []);
   assert.match(err, /feature isn't merged into main\./);
 });
 
 test("finish with onApproval pull-request accepts a pushed branch with an open pull request", async (t) => {
   const worktree = inWorktree(t, { onApproval: "pull-request", close: "ask" }, { merged: false });
-  const calls = stubTools(t, { pullRequest: openPullRequest(worktree) });
+  stubTools(t, { pullRequest: openPullRequest(worktree) });
   const { code, out } = await run(t, ["finish", "#72"]);
   assert.equal(code, 0);
-  assert.deepEqual(calls, []);
   assert.ok(out.includes(`PR open at ${PULL_REQUEST_URL}; nothing is uncommitted.`));
 });
 
@@ -141,10 +130,9 @@ test("finish with onApproval pull-request accepts a branch merged into main with
 
 test("finish with onApproval pull-request refuses a branch without a pull request", async (t) => {
   inWorktree(t, { onApproval: "pull-request" }, { merged: false });
-  const calls = stubTools(t);
+  stubTools(t);
   const { code, err } = await run(t, ["finish", "#72"]);
   assert.equal(code, 1);
-  assert.deepEqual(calls, []);
   assert.match(err, /feature isn't merged into main and has no pull request\./);
 });
 
@@ -188,10 +176,9 @@ test("finish with waitForChecks accepts failing checks recorded in an issue comm
 test("finish --canceled skips the checks", async (t) => {
   const worktree = inWorktree(t, { onApproval: "merge", close: "ask" }, { merged: false });
   writeFileSync(join(worktree, "draft"), "unsaved\n");
-  const calls = stubTools(t);
+  stubTools(t);
   const { code, out } = await run(t, ["finish", "#72", "--canceled"]);
   assert.equal(code, 0);
-  assert.deepEqual(calls, []);
   assert.match(out, /The work was canceled\./);
 });
 
@@ -209,20 +196,18 @@ test("--help lists finish", async (t) => {
 
 test("finish --discarded accepts an unmerged branch", async (t) => {
   inWorktree(t, { onApproval: "merge", close: "ask" }, { merged: false });
-  const calls = stubTools(t);
+  stubTools(t);
   const { code, out } = await run(t, ["finish", "#72", "--discarded"]);
   assert.equal(code, 0);
-  assert.deepEqual(calls, []);
   assert.match(out, /Finished by a decision recorded in the issue; its branch is deliberately not merged\./);
 });
 
 test("finish --discarded refuses uncommitted work, changing nothing", async (t) => {
   const worktree = inWorktree(t, { onApproval: "merge" }, { merged: false });
   writeFileSync(join(worktree, "draft"), "unsaved\n");
-  const calls = stubTools(t);
+  stubTools(t);
   const { code, err } = await run(t, ["finish", "#72", "--discarded"]);
   assert.equal(code, 1);
-  assert.deepEqual(calls, []);
   assert.match(err, /The worktree has uncommitted changes/);
 });
 

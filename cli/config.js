@@ -1,5 +1,5 @@
 // `issues config`: shows and changes the repository's entry in issues.json, or its top level with --all, through the
-// same save functions the panel uses (core/trackers/setting.js), so both validate and write the file the same way.
+// same save functions clients use (core/trackers/setting.js), so all validate and write the file the same way.
 // A save that setting.js refuses throws a ConfigRefusal, having changed nothing; arguments the command doesn't take
 // throw a ConfigUsageError.
 import { mainCheckout } from "../core/repository.js";

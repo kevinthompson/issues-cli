@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { defaults, stubHerdr } from "./support/herdr.js";
+import { defaults, stubHost } from "./support/host.js";
 import { createRepository, git, temporaryFolder } from "./support/repository.js";
 import { forgetLookups } from "../core/lookups.js";
 import { beadsPrefix, beadsTracker, initializeBeads } from "../core/trackers/beads.js";
@@ -51,7 +51,7 @@ function checkout({ initialized = true } = {}) {
 async function trackerWith(t, records, { installed = true, initialized = true, customStatuses } = {}) {
   const commands = [];
   const ok = (value) => ({ code: 0, stdout: JSON.stringify(value), stderr: "" });
-  stubHerdr(t, {
+  stubHost(t, {
     exec: async (command, args, options) => {
       if (command === "git") return { code: 1, stdout: "", stderr: "" };
       if (!installed) throw Object.assign(new Error("spawn bd ENOENT"), { code: "ENOENT" });
@@ -104,7 +104,7 @@ const byId = (issues) => Object.fromEntries(issues.map((issue) => [issue.id, iss
 const updates = (commands) => commands.filter(({ args }) => args[0] === "update").map(({ args }) => args.slice(1, -1));
 
 describe("Beads tracker", () => {
-  test("maps each Beads status onto the panel's", async (t) => {
+  test("maps each Beads status onto the shared statuses", async (t) => {
     const { tracker } = await trackerWith(t, [
       record("bd-1"),
       record("bd-2", { status: "in_progress" }),
@@ -230,9 +230,9 @@ describe("Beads tracker", () => {
   });
 
   test("names a branch after the issue's ID and title", async (t) => {
-    const { tracker } = await trackerWith(t, [{ ...record("bd-a1b"), title: "Fix the  Panel's header!" }]);
+    const { tracker } = await trackerWith(t, [{ ...record("bd-a1b"), title: "Fix the  Site's header!" }]);
     const [issue] = await tracker.list();
-    assert.equal(issue.branch, "bd-a1b-fix-the-panel-s-header");
+    assert.equal(issue.branch, "bd-a1b-fix-the-site-s-header");
   });
 
   test("lists labels and the open issues that block an issue", async (t) => {
@@ -254,7 +254,7 @@ describe("Beads tracker", () => {
     assert.deepEqual(issues["bd-2"].blockedBy, []);
   });
 
-  // `bd show` records the issue it shows in .beads/last-touched, which the panel watches for changes.
+  // `bd show` records the issue it shows in .beads/last-touched, which clients watch for changes.
   test("lists blockers without bd show, so listing doesn't look like a change to the database", async (t) => {
     const { tracker, commands } = await trackerWith(t, [
       record("bd-1", { dependencies: [blocking("bd-2")] }),
@@ -311,7 +311,7 @@ describe("Beads tracker", () => {
     writeFileSync(settingsPath(), JSON.stringify({ repos: { [main]: { tracker: "beads" } } }));
     forgetLookups();
     const bdFolders = [];
-    stubHerdr(t, {
+    stubHost(t, {
       exec: async (command, args, options) => {
         if (command === "git") return defaults.exec(command, args, options);
         bdFolders.push(options.cwd);
@@ -346,7 +346,7 @@ describe("Beads tracker labels", () => {
   // A tracker whose `bd label list-all` lists `known`.
   async function labelTracker(t, known) {
     const commands = [];
-    stubHerdr(t, {
+    stubHost(t, {
       exec: async (command, args) => {
         if (command === "git") return { code: 1, stdout: "", stderr: "" };
         commands.push(args.slice(0, -1));
@@ -401,7 +401,7 @@ describe("Beads issue prefix", () => {
 
   test("bd init names the database with the main checkout's folder initials", async (t) => {
     const runs = [];
-    stubHerdr(t, {
+    stubHost(t, {
       exec: async (command, args, options) => {
         runs.push({ command, args, cwd: options.cwd });
         return { code: 0, stdout: "", stderr: "" };

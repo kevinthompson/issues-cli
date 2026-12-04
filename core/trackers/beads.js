@@ -6,10 +6,10 @@
 // Beads statuses map onto STATUSES (issue.js):
 //   open → todo, in_progress → in-progress, blocked → todo (its blockers in blockedBy), deferred → backlog,
 //   in_review → in-review, closed → done
-// and the panel sets backlog, todo, in-progress and done as deferred, open, in_progress and closed.
+// and setting backlog, todo, in-progress and done sets deferred, open, in_progress and closed.
 // `in_review` isn't built into Beads: only a database whose `bd config set status.custom` names it lists its
-// issues and offers In review, which the panel then sets as in_review.
-// Beads priorities P0–P4 map onto the panel's scale as P0 → Urgent (1), P1 → High (2), P2 → Medium (3),
+// issues and offers In review, which is then set as in_review.
+// Beads priorities P0–P4 map onto the priority scale (issue.js) as P0 → Urgent (1), P1 → High (2), P2 → Medium (3),
 // P3 → Low (4) and P4 → None (0). An issue blocks another through a `blocks` dependency.
 // A database with epics that aren't closed offers them as scopes after the default one, which lists every issue:
 // an epic's scope lists only its own children, not theirs.
@@ -136,7 +136,7 @@ const bdIn = (root) => async (/** @type {string[]} */ args) => {
   return JSON.parse(result.stdout || "null");
 };
 
-// Whether each main checkout can run `bd`, checked once while the mod runs and again after the setup view checks.
+// Whether each main checkout can run `bd`, checked once while the process runs and again after the lookups are forgotten.
 const cachedInstalls = cachedLookup();
 /** @param {string} root */
 export const checkBeadsInstalled = (root) =>
