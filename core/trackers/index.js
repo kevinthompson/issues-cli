@@ -30,7 +30,8 @@
 //                                 and GitHub; blockedBy, issue IDs recorded as blocking it. Refused, creating
 //                                 nothing, when the tracker has no label by one of the names or no issue by one of
 //                                 the IDs
-//   tracker.viewerId()          → the person's Linear user ID, for Linear
+//   tracker.comment(issue, body) → posts the Markdown body as a comment on the issue, as the person
+//   tracker.viewerId()         → the person's Linear user ID, for Linear
 //
 // Issue: { id, title, status, priority (0 none … 4 low), order (a number, or null),
 //          labels (names; a Linear label in a group is "group > name"), blockedBy,
@@ -167,6 +168,7 @@
  * @property {(issue: Issue, changes: IssueChanges) => Promise<void>} update
  * @property {(issue: Issue) => Promise<void>} start
  * @property {(fields: NewIssue) => Promise<CreatedIssue>} create
+ * @property {(issue: Issue, body: string) => Promise<void>} comment
  * @property {() => Promise<string>} [viewerId]
  */
 

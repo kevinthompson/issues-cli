@@ -159,6 +159,7 @@ const REMOVE_LABEL = `mutation($id: String!, $labelId: String!) { issueRemoveLab
 const TEAM_ID = `query($team: String!) { team(id: $team) { id } }`;
 const CREATE = `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }`;
 const CREATE_RELATION = `mutation($input: IssueRelationCreateInput!) { issueRelationCreate(input: $input) { success } }`;
+const CREATE_COMMENT = `mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }`;
 
 // A label in a label group is named after its group too, since names repeat across groups: "cloud-agent > one-shot".
 /** @param {LinearLabel} label */
@@ -791,6 +792,9 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
       await linear(UPDATE, { id: issue.linearId, input });
     },
     create,
+    async comment(issue, body) {
+      await linear(CREATE_COMMENT, { input: { issueId: issue.linearId, body } });
+    },
   };
   return tracker;
 }

@@ -464,5 +464,8 @@ export async function githubTracker({ root: projectRoot, on }, setting) {
       await setStatus(issue, "in-progress");
     },
     create,
+    async comment(issue, body) {
+      await rest("POST", `issues/${issue.number}/comments`, { body });
+    },
   };
 }
