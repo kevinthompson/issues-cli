@@ -18,6 +18,7 @@ import { mainCheckout } from "../repository.js";
 import { cachedLookup } from "../lookups.js";
 import { bdMissing, bdFailed, beadsNotInitialized } from "./problems.js";
 import { refuseUnknownLabels } from "./labels.js";
+import { bestMatches, searchedWords } from "./search.js";
 
 /** @typedef {import("./index.js").Issue} Issue */
 /** @typedef {import("./index.js").Tracker} Tracker */
@@ -285,6 +286,21 @@ export async function beadsTracker({ root: projectRoot, on }) {
     deferred: () => ["done"],
     recentlyClosed: RECENTLY_CLOSED,
     get,
+    // `bd list` prints each issue's description, which `bd search` only filters on one substring at a time.
+    async search(words) {
+      const wanted = searchedWords(words);
+      if (!wanted.length) return [];
+      const [records, blockers] = await Promise.all([
+        bd(["list", "--status", unfinished, "--limit", "0"]),
+        openBlockersById(),
+      ]);
+      /** @type {BeadsRecord[]} */
+      const unfinishedRecords = records ?? [];
+      return bestMatches(
+        unfinishedRecords.map((record) => toIssue(record, blockers.get(record.id) ?? [], { detailed: true })),
+        wanted,
+      );
+    },
     // A new body only saves over the body `issue` was read with, so edits made with `bd` meanwhile are never
     // overwritten. Order has nowhere to go.
     async update(issue, { status, priority, body, addLabels = [], removeLabels = [] }) {

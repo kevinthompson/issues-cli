@@ -10,6 +10,7 @@ import { mainCheckout } from "../repository.js";
 import { cachedLookup, forgetLookups } from "../lookups.js";
 import { STATUSES, STATUS_LABELS as ISSUE_STATUS_LABELS, priorityRank } from "../issue.js";
 import { refuseUnknownLabels } from "./labels.js";
+import { bestMatches, searchedWords } from "./search.js";
 import { projectIcon } from "./linear-project-icons.js";
 import {
   linearKeyMissing,
@@ -141,6 +142,9 @@ const teamOrSubTeam = (teamId) => ({
 });
 const FILTERED_ISSUES_IN_STATE = `query($filter: IssueFilter!, $state: WorkflowStateFilter, $first: Int!, $after: String) {
   issues(first: $first, after: $after, orderBy: updatedAt, filter: { and: [$filter, { state: $state }] }) { ${PAGE} } }`;
+const FILTERED_ISSUES_WITH_BODIES = `query($filter: IssueFilter!, $first: Int!, $after: String) {
+  issues(first: $first, after: $after, orderBy: updatedAt, filter: $filter) {
+    pageInfo { hasNextPage endCursor } nodes { ${ISSUE_FIELDS} description } } }`;
 const TEAM_PROJECTS = `query($team: String!) { team(id: $team) { name
   projects(first: 50, filter: { status: { type: { nin: ["completed", "canceled"] } } }) { nodes {
     id name url priority icon color status { name type } projectMilestones(first: 50) { nodes { id name sortOrder } } } } } }`;
@@ -741,6 +745,30 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
     return { id: issue.identifier, url: issue.url };
   }
 
+  // Linear picks the team's open issues, triage and backlog included, holding any of the words; search.js ranks them.
+  /** @param {string[]} words */
+  async function search(words) {
+    const wanted = searchedWords(words);
+    if (!wanted.length) return [];
+    const filter = {
+      and: [
+        { team: { key: { eq: repo.teamKey } } },
+        { state: openState() },
+        {
+          or: wanted.flatMap((word) => [
+            { title: { containsIgnoreCase: word } },
+            { description: { containsIgnoreCase: word } },
+          ]),
+        },
+      ],
+    };
+    const nodes = await allPages(FILTERED_ISSUES_WITH_BODIES, { filter }, (data) => data.issues);
+    return bestMatches(
+      nodes.map((node) => toIssue(node, repoName)),
+      wanted,
+    );
+  }
+
   /** @type {Tracker} */
   const tracker = {
     kind: "linear",
@@ -757,6 +785,7 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
     },
     deferred: (scopeId) => deferredGroups((findScope(scopes, scopeId)?.scope ?? scopes[0]).id),
     get,
+    search,
     async labels() {
       return (await labelsOf(repo.teamKey)).map((label) => label.name);
     },

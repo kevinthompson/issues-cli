@@ -16,6 +16,9 @@
 //   tracker.recentlyClosed      how many closed issues list at most, for GitHub and Beads, whose Done
 //                                 and Canceled can't count every closed issue
 //   tracker.get(id)             → Issue, or null
+//   tracker.search(words)       → up to 20 Issues in any unfinished status, across the whole Linear team, GitHub
+//                                 repository or Beads database, whose title or body contains any of the words, ranked
+//                                 as search.js says, their bodies loaded
 //   tracker.labels()            → the names of the labels issues can take, as issue.labels names them, for
 //                                 Linear (its team's) and GitHub; Beads has none to choose from
 //   tracker.update(issue, f)    → saves any of { status, priority, order, body, addLabels, removeLabels }
@@ -164,6 +167,7 @@
  * @property {(scopeId?: string, loads?: Set<string>) => Promise<Issue[]>} list
  * @property {(scopeId?: string) => string[]} [deferred]
  * @property {(id: string) => Promise<Issue | null>} get
+ * @property {(words: string[]) => Promise<Issue[]>} search
  * @property {() => Promise<string[]>} [labels]
  * @property {(issue: Issue, changes: IssueChanges) => Promise<void>} update
  * @property {(issue: Issue) => Promise<void>} start

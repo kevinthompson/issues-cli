@@ -17,6 +17,7 @@ export * from "./trackers/labels.js";
 export * from "./trackers/linear.js";
 export * from "./trackers/linear-project-icons.js";
 export * from "./trackers/problems.js";
+export * from "./trackers/search.js";
 export * from "./trackers/setting.js";
 
 /** @typedef {import("./host.js").Host} Host */

@@ -65,6 +65,11 @@ Commands:
   context [<words>...]     Print, as JSON, what /issues:create checks before writing: the tracker, after checking its
                            credentials as auth does, its labels (Linear's and GitHub's; null for Beads) and up to 10
                            of its listed issues whose titles share the most words with <words>
+  search <words>... [--json]
+                           Print up to 20 unfinished issues, triage and backlog included, across the repository's
+                           Linear team, GitHub repository or Beads database, whose title or body contains any of the
+                           words of 4 or more letters, those containing the most first: ID, status and title;
+                           --json: the issues as list --json prints them, with their bodies
   scopes [--json]          Print the issue lists the tracker offers, default first: each one's ID, label and group,
                            a project's milestones grouped under it
   list [<scope>] [--json]  Print the open issues listed in a scope, or the default one: ID, status and title
@@ -344,6 +349,14 @@ async function context(searchWords) {
   console.log(
     JSON.stringify({ tracker: { kind, name, team, repo }, labels, similarIssues: similarIssues(issues, searchWords) }),
   );
+}
+
+async function search(args) {
+  const words = args.filter((arg) => arg !== "--json");
+  if (!words.length) throw new UsageError("search needs at least one word");
+  const issues = await (await currentTracker()).search(words);
+  if (args.includes("--json")) console.log(JSON.stringify(issues));
+  else for (const { id, status, title } of issues) console.log([id, status, title].join("\t"));
 }
 
 // A tracker with one list has no scopes; it stands in for that list.
@@ -695,6 +708,7 @@ const COMMANDS = {
   config: configCommand,
   auth,
   context,
+  search,
   scopes,
   list,
   "publish-scope": publishScopeCommand,
