@@ -8,16 +8,16 @@
 // The open issue is open.json, which the same hook reads: { source, root, id, title, link }, root being the
 // checkout the panel shows, or null while the panel shows its list.
 // The folder's changed file is the stamp the panel watches for issues changed outside it.
-import { exec, home, readTextFile, writeTextFile } from "herdr";
+import { exec, readTextFile, writeTextFile } from "herdr";
+import { configFolder } from "./config-folder.js";
 import { fileKey } from "./file-key.js";
 import { findScope } from "./trackers/linear.js";
 /** @import { Issue, Tracker } from "./trackers/index.js" */
 
 const SOURCE = "the Herdr issues panel";
 
-export const contextFolder = () => `${home()}/.config/issues`;
-export const changedStampPath = () => `${contextFolder()}/changed`;
-const scopeFolder = () => `${contextFolder()}/scope`;
+export const changedStampPath = () => `${configFolder()}/changed`;
+const scopeFolder = () => `${configFolder()}/scope`;
 
 /** @param {Tracker} tracker @param {string} [scopeId] */
 function describe(tracker, scopeId) {
@@ -62,11 +62,11 @@ export async function publishOpenIssue(root, issue) {
   );
   if (text === publishedOpenIssue) return;
   publishedOpenIssue = text;
-  const path = `${contextFolder()}/open.json`;
+  const path = `${configFolder()}/open.json`;
   try {
     const previous = await readTextFile(path).catch(/** @returns {string | null} */ () => null);
     if (previous === text) return;
-    await exec("mkdir", ["-p", contextFolder()]);
+    await exec("mkdir", ["-p", configFolder()]);
     await writeTextFile(path, text, previous);
   } catch (e) {
     if (publishedOpenIssue === text) publishedOpenIssue = undefined;
