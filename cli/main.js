@@ -7,7 +7,7 @@ import { approvalSettings, worktreeFolder } from "../core/trackers/setting.js";
 import { linearClient } from "../core/trackers/linear.js";
 import { checkGitHubLogin } from "../core/trackers/github.js";
 import { checkBeads, checkBeadsDatabase, checkBeadsInstalled, initializeBeads } from "../core/trackers/beads.js";
-import { isUnstarted, needsNewBranch, STATUSES } from "../core/issue.js";
+import { isUnstarted, needsNewBranch, PRIORITIES, STATUSES } from "../core/issue.js";
 import { checkMerge, finishVerifiedMerge, mergeIssue, MergeRefusal } from "../core/merge.js";
 import { publishOpenIssue, publishScope, readSharedContext, touchChangedStamp } from "../core/shared-context.js";
 import { openWorktree } from "./worktree.js";
@@ -22,9 +22,12 @@ import {
   createIssue,
   editIssueBody,
   MissingItemRefusal,
+  setIssuePriority,
   setIssueStatus,
   startIssue,
 } from "./change.js";
+
+const PRIORITY_NAMES = PRIORITIES.map((name) => name.toLowerCase());
 
 const USAGE = `Usage: issues <command> [options]
 
@@ -108,6 +111,8 @@ Commands:
   status <id> <status>     Set the issue's status and announce the change; refuse a status its tracker can't set.
                            The statuses: ${STATUSES.join(", ")}. On GitHub, done closes the issue as completed,
                            canceled closes it as not planned, and any other status reopens it
+  priority <id> <priority> Set the issue's priority and announce the change; refuse a tracker whose issues have no
+                           priority, as GitHub's. The priorities: ${PRIORITY_NAMES.join(", ")}
   start <id>               Mark the issue in progress, assigning the person where the tracker does, and announce the change
   edit <id> --body-file <file> --body-hash <hash>
                            Save the file, or standard input when <file> is -, as the issue's body and announce the
@@ -163,15 +168,16 @@ async function tracker(args) {
   else console.log([kind, name, team, repo].filter(Boolean).join("\t"));
 }
 
-async function foundIssue(id) {
-  const issue = await (await currentTracker()).get(id);
+async function foundIssue(id, tracker = null) {
+  const issue = await (tracker ?? (await currentTracker())).get(id);
   if (!issue) throw new Refusal(`${id}: not found`);
   return issue;
 }
 
-function issueText(issue) {
+function issueText(issue, { prioritized }) {
   const fields = [
     ["Status", issue.status],
+    ["Priority", prioritized && PRIORITIES[issue.priority]],
     ["Labels", issue.labels.join(", ")],
     ["Blocked by", issue.blockedBy.join(", ")],
     ["Branch", issue.branch],
@@ -195,9 +201,12 @@ function issueText(issue) {
 async function show(args) {
   const [id, ...rest] = args.filter((arg) => arg !== "--json");
   if (!id || rest.length || id.startsWith("-")) throw new UsageError("show needs one issue ID");
-  const issue = await foundIssue(id);
+  const tracker = await currentTracker();
+  const issue = await foundIssue(id, tracker);
   console.log(
-    args.includes("--json") ? JSON.stringify({ ...issue, bodyHash: bodyHash(issue.body) }) : issueText(issue),
+    args.includes("--json")
+      ? JSON.stringify({ ...issue, bodyHash: bodyHash(issue.body) })
+      : issueText(issue, { prioritized: tracker.prioritized !== false }),
   );
 }
 
@@ -531,6 +540,16 @@ async function status(args) {
   console.log(`Set ${issue.id} to ${newStatus}`);
 }
 
+async function priority(args) {
+  if (args.length !== 2 || args.some((arg) => arg.startsWith("-")))
+    throw new UsageError("priority needs an issue ID and a priority");
+  const [id, priorityName] = args;
+  const priorityValue = PRIORITY_NAMES.indexOf(priorityName);
+  if (priorityValue < 0) throw new UsageError(`priority ${priorityName} isn't one of ${PRIORITY_NAMES.join(", ")}`);
+  const issue = await refusingChanges(async () => setIssuePriority(await currentTracker(), id, priorityValue));
+  console.log(`Set ${issue.id}'s priority to ${priorityName}`);
+}
+
 async function start(args) {
   if (args.length !== 1 || args[0].startsWith("-")) throw new UsageError("start needs one issue ID");
   const issue = await refusingChanges(async () => startIssue(await currentTracker(), args[0]));
@@ -705,6 +724,7 @@ const COMMANDS = {
   worktree,
   merge,
   status,
+  priority,
   start,
   edit,
   check,

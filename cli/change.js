@@ -1,8 +1,8 @@
 // Changes an issue through its tracker for `issues status`, `issues start`, `issues edit`, `issues check`,
-// `issues label` and `issues comment`, or creates one for `issues create`, then announces the change, so a change made from a Claude session shows at once without the hook that
+// `issues label`, `issues priority` and `issues comment`, or creates one for `issues create`, then announces the change, so a change made from a Claude session shows at once without the hook that
 // watches gh, bd and Linear's MCP calls. Each throws a ChangeRefusal, having changed nothing, for a read-only tracker,
-// an unknown issue, a status the tracker can't set, a body that changed since its caller read it or an unchecked item
-// number the body doesn't have; the tracker itself refuses an unknown label.
+// an unknown issue, a status the tracker can't set, a priority on a tracker without them, a body that changed since
+// its caller read it or an unchecked item number the body doesn't have; the tracker itself refuses an unknown label.
 import { createHash } from "node:crypto";
 import { touchChangedStamp } from "../core/shared-context.js";
 
@@ -76,6 +76,12 @@ export async function checkIssueItems(tracker, id, { keepUnchecked = [] } = {}) 
 
 export const changeIssueLabels = (tracker, id, { addLabels, removeLabels }) =>
   changeIssue(tracker, id, (issue) => tracker.update(issue, { addLabels, removeLabels }));
+
+// priority: on the shared scale, 0 none … 4 low (PRIORITIES in issue.js).
+export async function setIssuePriority(tracker, id, priority) {
+  if (tracker.prioritized === false) throw new ChangeRefusal(`${tracker.name} issues have no priority`);
+  return changeIssue(tracker, id, (issue) => tracker.update(issue, { priority }));
+}
 
 export const commentOnIssue = (tracker, id, body) => changeIssue(tracker, id, (issue) => tracker.comment(issue, body));
 
