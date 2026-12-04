@@ -10,7 +10,7 @@ import { settingsPath } from "../mod/trackers/setting.js";
 const issuesCli = fileURLToPath(new URL("../bin/issues", import.meta.url));
 const gitFolder = dirname(spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim());
 
-// Runs the issues CLI where herdr-app and hc can't be found, so no test opens a space in the person's window.
+// Runs the issues CLI with only node and git on the PATH.
 const runIssues = (cwd, args) =>
   spawnSync(process.execPath, [issuesCli, ...args], {
     cwd,
@@ -94,7 +94,7 @@ test("issues worktree <id> marks a todo issue in progress before opening its wor
 
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(changesMade(), ["POST repos/owner/name/issues/7/assignees"]);
-  assert.match(result.stdout, /Started #7/);
+  assert.match(result.stderr, /Started #7/);
   assert.ok(existsSync(join(process.env.HOME, ".herdr/worktrees/repo/7-start-it")));
 });
 
@@ -141,4 +141,56 @@ test("issues worktree copies the main checkout's local Claude settings into a ne
     readFileSync(join(worktree, ".claude/settings.local.json"), "utf8"),
     '{ "disableClaudeAiConnectors": true }\n',
   );
+});
+
+// herdr-app and hc programs on the PATH that record any run, so a test can show the CLI never runs them.
+function recordingHerdr(t) {
+  const bin = join(temporaryFolder(t), "bin"),
+    runs = join(bin, "runs");
+  mkdirSync(bin);
+  writeFileSync(runs, "");
+  for (const name of ["herdr-app", "hc"]) {
+    writeFileSync(join(bin, name), `#!/bin/sh\necho "${name} $*" >> '${runs}'\n`);
+    chmodSync(join(bin, name), 0o755);
+  }
+  return { bin, herdrRuns: () => readFileSync(runs, "utf8") };
+}
+
+test("issues worktree --json prints the worktree's path and whether it was created, without running Herdr", (t) => {
+  const repository = createRepository(temporaryFolder(t));
+  const { bin, herdrRuns } = recordingHerdr(t);
+  const run = () =>
+    spawnSync(process.execPath, [issuesCli, "worktree", "--branch", "quiet", "--json"], {
+      cwd: repository,
+      encoding: "utf8",
+      env: { ...process.env, PATH: [bin, dirname(process.execPath), gitFolder, "/usr/bin", "/bin"].join(":") },
+    });
+  const path = join(process.env.HOME, ".herdr/worktrees/repo/quiet");
+
+  const created = run();
+  const reused = run();
+
+  assert.equal(created.status, 0, created.stderr);
+  assert.deepEqual(JSON.parse(created.stdout), { path, created: true });
+  assert.deepEqual(JSON.parse(reused.stdout), { path, created: false });
+  assert.equal(herdrRuns(), "");
+});
+
+test("issues worktree prints only the line that changes to the worktree", (t) => {
+  const repository = createRepository(temporaryFolder(t));
+
+  const result = runIssues(repository, ["worktree", "--branch", "plain"]);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, `cd ${join(process.env.HOME, ".herdr/worktrees/repo/plain")}\n`);
+});
+
+test("issues worktree refuses the options that named Herdr spaces", (t) => {
+  const repository = createRepository(temporaryFolder(t));
+
+  for (const option of ["--name", "--issue"]) {
+    const result = runIssues(repository, ["worktree", "--branch", "named", option, "value"]);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, new RegExp(`unexpected ${option}`));
+  }
 });

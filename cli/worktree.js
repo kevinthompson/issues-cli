@@ -1,28 +1,21 @@
-// `issues worktree`: opens a branch in a worktree of the repository holding a folder and, in Herdr, opens it
-// behind what's shown in a space nested under the repository's space, which it opens first, named with the
-// repository's name setting, when no space shows the main checkout. The new space takes the name it's given, which
-// for an issue is its space name marked working (space-name.js); a space already showing the worktree is selected and
-// keeps its name. The worktree is the branch's existing one, else a new
-// checkout at ~/.herdr/worktrees/<repository>/<branch>, where the Herdr app makes its own. A new space on an issue's
-// branch runs the repository's worktreeCommand for the issue (worktree-command.js). A new worktree gets a copy of the
-// main checkout's .claude/settings.local.json before the repository's worktreeSetup command runs. Given an issue rather
-// than a branch, `issues worktree` first marks it in progress when it's in triage, backlog or todo (main.js).
+// `issues worktree`: opens a branch in a worktree of the repository holding a folder and returns its path and whether
+// it was created. The worktree is the branch's existing one, else a new checkout at
+// ~/.herdr/worktrees/<repository>/<branch>, where the Herdr app makes its own. A new worktree gets a copy of the main
+// checkout's .claude/settings.local.json before the repository's worktreeSetup command runs. Progress goes to stderr,
+// leaving stdout for the result main.js prints. Given an issue rather than a branch, `issues worktree` first marks it
+// in progress when it's in triage, backlog or todo (main.js). Opening a space on the worktree is the panel's job
+// (mod/issue-space.js).
 import { spawn } from "node:child_process";
-import { access, copyFile, mkdir, readFile, rename, rmdir, stat, writeFile } from "node:fs/promises";
-import { rmdirSync } from "node:fs";
+import { access, copyFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { exec, home, readLayout } from "./herdr.js";
-import { spaceShowing, worktreeFor } from "../mod/worktree.js";
-import { nameSettings, trackerSetting } from "../mod/trackers/setting.js";
-import { worktreeCommandTab } from "../mod/worktree-command.js";
-import { openBehindArgs } from "../mod/open-behind.js";
+import { exec, home } from "./herdr.js";
+import { worktreeFor } from "../mod/worktree.js";
+import { trackerSetting } from "../mod/trackers/setting.js";
 
 const GIT_TIMEOUT_MS = 10 * 60 * 1000;
 const RECENT_FETCH_MS = 60 * 1000;
 const FETCH_RETRY_DELAY_MS = 2000;
-const LOCK_POLL_MS = 200;
 const FETCHED_MARKER = "issues-worktree-fetched";
-const SPACES_LOCK = "issues-worktree-spaces.lock";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const lastLine = (text) => text.trim().split("\n").pop();
@@ -32,6 +25,7 @@ const exists = (path) =>
     () => false,
   );
 const warn = (message) => console.error(`issues: ${message}`);
+const progress = (message) => console.error(message);
 
 async function git(cwd, args) {
   const result = await exec("git", args, { cwd, timeout: GIT_TIMEOUT_MS });
@@ -70,7 +64,7 @@ async function trashLeftover(path) {
   if (!(await exists(path)) || (await exists(join(path, ".git")))) return;
   const trashed = join(home(), ".Trash", `${basename(path)}-${timestamp(new Date())}`);
   await rename(path, trashed);
-  console.log(`moved ${path}, left over from a removed worktree, to ${trashed}`);
+  progress(`moved ${path}, left over from a removed worktree, to ${trashed}`);
 }
 
 async function fetchedRecently(marker) {
@@ -132,7 +126,7 @@ async function checkoutFolder({ branch, isNew, main, common }) {
   }
   const existing = await worktreeFor(branch, { root: main, on: null });
   if (existing) {
-    console.log(`reusing ${existing.path}`);
+    progress(`reusing ${existing.path}`);
     return { path: existing.path, created: false };
   }
   const path = join(home(), ".herdr/worktrees", basename(main), branchFolderName(branch));
@@ -143,7 +137,7 @@ async function checkoutFolder({ branch, isNew, main, common }) {
 // The Herdr app starts commands without the person's shell profile, so the login shell supplies its PATH.
 function runInLoginShell(command, cwd) {
   return new Promise((resolve) => {
-    const shell = spawn(process.env.SHELL || "/bin/sh", ["-lc", command], { cwd, stdio: "inherit" });
+    const shell = spawn(process.env.SHELL || "/bin/sh", ["-lc", command], { cwd, stdio: ["inherit", 2, "inherit"] });
     shell.on("error", () => resolve(false));
     shell.on("exit", (code) => resolve(code === 0));
   });
@@ -153,9 +147,9 @@ function runInLoginShell(command, cwd) {
 async function runWorktreeSetup(path, main) {
   const command = (await trackerSetting({ root: main, on: null }))?.worktreeSetup;
   if (!command) return;
-  console.log(`running worktreeSetup: ${command}`);
+  progress(`running worktreeSetup: ${command}`);
   if (!(await runInLoginShell(command, path))) {
-    throw new Error(`worktreeSetup \`${command}\` failed in ${path}; kept the worktree without opening a space`);
+    throw new Error(`worktreeSetup \`${command}\` failed in ${path}; kept the worktree`);
   }
 }
 
@@ -175,7 +169,7 @@ async function allowEnvrc(path, main) {
     [path, main].map((folder) => readFile(join(folder, ".envrc")).catch(() => null)),
   );
   if (!mainEnvrc || !worktreeEnvrc.equals(mainEnvrc)) {
-    console.log(`${path}/.envrc differs from the main checkout's; review it, then run \`direnv allow\` there`);
+    progress(`${path}/.envrc differs from the main checkout's; review it, then run \`direnv allow\` there`);
     return;
   }
   const status = await exec("direnv", ["status", "--json"], { cwd: main });
@@ -183,76 +177,7 @@ async function allowEnvrc(path, main) {
   if (allowed === 0) await exec("direnv", ["allow", path]);
 }
 
-async function withLock(lock, work) {
-  while (
-    !(await mkdir(lock).then(
-      () => true,
-      (error) => {
-        if (error.code === "EEXIST") return false;
-        throw error;
-      },
-    ))
-  ) {
-    await sleep(LOCK_POLL_MS);
-  }
-  const releaseOnExit = () => {
-    try {
-      rmdirSync(lock);
-    } catch {
-      /* already released */
-    }
-  };
-  const exitOnSignal = () => process.exit(1);
-  process.on("exit", releaseOnExit).on("SIGINT", exitOnSignal).on("SIGTERM", exitOnSignal);
-  try {
-    return await work();
-  } finally {
-    process.off("exit", releaseOnExit).off("SIGINT", exitOnSignal).off("SIGTERM", exitOnSignal);
-    await rmdir(lock).catch(() => null);
-  }
-}
-
-async function herdrDo(action, params) {
-  const result = await exec("herdr-app", ["do", action, JSON.stringify(params)]);
-  if (result.code !== 0) throw new Error(`herdr-app do ${action}: ${lastLine(result.stderr || result.stdout)}`);
-}
-
-// `herdr-app --version` prints "herdr-app <version>".
-async function herdrVersion() {
-  const result = await exec("herdr-app", ["--version"]);
-  return result.code === 0 ? result.stdout.trim().split(" ").pop() : null;
-}
-
-// Selects the space already showing the worktree, or opens one on it behind what's shown, after a space on the main checkout,
-// which the Herdr sidebar nests worktree spaces under. Concurrent runs would each see no space on the main
-// checkout and open one, so they take turns.
-async function spaceTab({ main, issueId }) {
-  return issueId ? worktreeCommandTab({ root: main, on: null }, issueId) : {};
-}
-
-async function showInSpace({ branch, path, main, common, name, issueId }) {
-  await withLock(join(common, SPACES_LOCK), async () => {
-    await readLayout();
-    const worktreeSpace = spaceShowing(path, null);
-    if (worktreeSpace) {
-      await herdrDo("space.select", { id: worktreeSpace.id });
-      console.log(`switched to the space already open on ${branch}`);
-      return;
-    }
-    const behind = openBehindArgs(await herdrVersion());
-    if (!spaceShowing(main, null)) {
-      const { name: mainName } = await nameSettings({ root: main, on: null });
-      await herdrDo("space.new", { folder: main, name: mainName, ...behind });
-      console.log(`opened a space on ${main}`);
-    }
-    const tab = await spaceTab({ main, issueId });
-    await herdrDo("space.new", { folder: path, name, ...tab, ...behind });
-    const running = tab.argv ? " running worktreeCommand" : "";
-    console.log(`opened ${branch} in a Herdr space${running}`);
-  });
-}
-
-export async function openWorktree({ cwd, branch, isNew = false, name = branch, issueId = null }) {
+export async function openWorktree({ cwd, branch, isNew = false }) {
   const commonDir = await git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   if (!commonDir.ok) throw new Error("not in a git repository");
   const common = commonDir.out,
@@ -263,7 +188,5 @@ export async function openWorktree({ cwd, branch, isNew = false, name = branch, 
     await runWorktreeSetup(path, main);
   }
   await allowEnvrc(path, main);
-  if ((await isInstalled("herdr-app")) && (await isInstalled("hc")))
-    await showInSpace({ branch, path, main, common, name, issueId });
-  console.log(`cd ${path}`);
+  return { path, created };
 }
