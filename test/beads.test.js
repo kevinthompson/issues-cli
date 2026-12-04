@@ -92,6 +92,17 @@ async function trackerWith(t, records, { installed = true, initialized = true, c
           ? ok(found)
           : { code: 1, stdout: "", stderr: "Error: no issues found matching the provided IDs\n" };
       }
+      if (subcommand === "dep" && rest[0] === "list") {
+        const [, id, direction] = rest;
+        const blockers = (each) =>
+          (each.dependencies ?? []).filter((dependency) => dependency.dependency_type === "blocks");
+        if (direction === "--direction=down") return ok(blockers(records.find((each) => each.id === id)));
+        return ok(
+          records
+            .filter((each) => blockers(each).some((dependency) => dependency.id === id))
+            .map((each) => blocking(each.id, each.status)),
+        );
+      }
       return ok({});
     },
   });
@@ -339,6 +350,17 @@ describe("Beads tracker", () => {
       trackerWith(t, [], { initialized: false }),
       (e) => /no Beads database/.test(e.message) && /bd init/.test(e.fix),
     );
+  });
+});
+
+describe("Beads tracker blockers", () => {
+  test("reads the unfinished issues an issue blocks", async (t) => {
+    const { tracker } = await trackerWith(t, [
+      record("bd-1"),
+      record("bd-2", { dependencies: [blocking("bd-1")] }),
+      record("bd-3", { status: "closed", dependencies: [blocking("bd-1")] }),
+    ]);
+    assert.deepEqual((await tracker.get("bd-1")).blocks, ["bd-2"]);
   });
 });
 

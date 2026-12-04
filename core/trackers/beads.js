@@ -90,14 +90,15 @@ const openBlockers = (dependencies = []) =>
     .filter((dependency) => dependency.dependency_type === "blocks" && dependency.status !== "closed")
     .map((dependency) => dependency.id);
 
-// A record from `bd show` carries its body; one from `bd list` leaves it null until tracker.get loads it.
+// A record from `bd show` carries its body, and tracker.get adds the issues it blocks; one from `bd list` leaves
+// both null until tracker.get loads them.
 /**
  * @param {BeadsRecord} record
  * @param {string[]} blockedBy
- * @param {{ detailed?: boolean }} [options]
+ * @param {{ detailed?: boolean, blocks?: string[] | null }} [options]
  * @returns {Issue}
  */
-function toIssue(record, blockedBy, { detailed = false } = {}) {
+function toIssue(record, blockedBy, { detailed = false, blocks = null } = {}) {
   return {
     id: record.id,
     title: record.title,
@@ -106,6 +107,7 @@ function toIssue(record, blockedBy, { detailed = false } = {}) {
     order: null,
     labels: record.labels ?? [],
     blockedBy,
+    blocks,
     branch: suggestedBranch(record),
     created: record.created_at,
     creator: record.created_by || null,
@@ -218,12 +220,25 @@ export async function beadsTracker({ root: projectRoot, on }) {
     return new Map(blocked.map((issue) => [issue.id, issue.blocked_by ?? []]));
   }
 
+  // The issue's `blocks` dependencies in one direction, finished ones included: "down" for the issues blocking it,
+  // "up" for those it blocks. `bd show` leaves out the issues it blocks.
+  /**
+   * @param {string} id
+   * @param {"down" | "up"} direction
+   * @returns {Promise<BeadsDependency[]>}
+   */
+  const blockingDependencies = async (id, direction) =>
+    (await bd(["dep", "list", id, `--direction=${direction}`, "--type", "blocks"])) ?? [];
+
   /** @param {string} id */
   async function get(id) {
     /** @type {BeadsRecord[]} */
     const details = (await bd(["show", String(id)]).catch(() => /** @type {BeadsRecord[]} */ ([]))) ?? [];
     const [detail] = details;
-    return detail ? toIssue(detail, openBlockers(detail.dependencies), { detailed: true }) : null;
+    if (!detail) return null;
+    const blocked = await blockingDependencies(detail.id, "up");
+    const blocks = blocked.filter((dependency) => dependency.status !== "closed").map((dependency) => dependency.id);
+    return toIssue(detail, openBlockers(detail.dependencies), { detailed: true, blocks });
   }
 
   // Beads keeps no list of labels apart from its issues', and `bd label add` takes any name, so the labels on

@@ -29,8 +29,10 @@ import { refuseUnknownLabels } from "./labels.js";
  * @property {{ nodes: { commit: { statusCheckRollup: { state: string } | null } }[] }} [commits]
  */
 
+/** @typedef {{ number: number, state: string, repository: { nameWithOwner: string } }} RelatedIssueNode */
+
 /**
- * An issue as the GraphQL queries below return it; `body` and `comments` only come with ISSUE.
+ * An issue as the GraphQL queries below return it; `body`, `comments` and `blocking` only come with ISSUE.
  * @typedef {object} GitHubIssueNode
  * @property {number} number
  * @property {string} title
@@ -44,7 +46,8 @@ import { refuseUnknownLabels } from "./labels.js";
  * @property {{ nodes: { name: string, color: string }[] }} labels
  * @property {{ login: string, name?: string | null, avatarUrl: string } | null} author Null for a deleted account.
  * @property {{ nodes: { login: string, name: string | null, avatarUrl: string }[] }} assignees
- * @property {{ nodes: { number: number, state: string, repository: { nameWithOwner: string } }[] }} blockedBy
+ * @property {{ nodes: RelatedIssueNode[] }} blockedBy
+ * @property {{ nodes: RelatedIssueNode[] }} [blocking]
  * @property {{ nodes: GitHubPullRequestNode[] }} closedByPullRequestsReferences
  * @property {string | null} [body]
  * @property {{ nodes: { author: { login: string, avatarUrl: string } | null, createdAt: string, body: string }[] }} [comments]
@@ -63,11 +66,12 @@ const BRANCH_SLUG_LENGTH = 50;
 const MAX_LABELS = 200;
 const COMMENTS = 100;
 
+const RELATED_ISSUE_FIELDS = "number state repository { nameWithOwner }";
 const ISSUE_FIELDS = `number title url createdAt updatedAt closedAt state stateReason milestone { dueOn }
   labels(first: 20) { nodes { name color } }
   author { login avatarUrl ... on User { name } }
   assignees(first: 10) { nodes { login name avatarUrl } }
-  blockedBy(first: ${BLOCKERS}) { nodes { number state repository { nameWithOwner } } }
+  blockedBy(first: ${BLOCKERS}) { nodes { ${RELATED_ISSUE_FIELDS} } }
   closedByPullRequestsReferences(first: 10, includeClosedPrs: true) {
     nodes { number title url state isDraft headRefName repository { nameWithOwner }
       commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } }`;
@@ -81,6 +85,7 @@ const ISSUES = (state, orderBy) => `query($owner: String!, $name: String!, $firs
     pageInfo { hasNextPage endCursor } nodes { ${ISSUE_FIELDS} } } } }`;
 const ISSUE = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { issue(number: $number) { ${ISSUE_FIELDS} body
+    blocking(first: ${BLOCKERS}) { nodes { ${RELATED_ISSUE_FIELDS} } }
     comments(first: ${COMMENTS}) { nodes { author { login avatarUrl } createdAt body } } } } }`;
 
 // The statuses a person can pick. In review follows from a linked pull request, so it can't be set.
@@ -126,18 +131,18 @@ function suggestedBranch(node) {
   return slug ? `${node.number}-${slug}` : String(node.number);
 }
 
-// Closed blockers are only listed once Done or Canceled is expanded, so only the open ones may block.
+// Closed issues are only listed once Done or Canceled is expanded, so only the open ones block or are blocked.
 /**
- * @param {GitHubIssueNode} node
+ * @param {RelatedIssueNode[]} nodes
  * @param {string} repo
  */
-function openBlockers(node, repo) {
-  return node.blockedBy.nodes
-    .filter((blocker) => blocker.state === "OPEN")
-    .map((blocker) =>
-      blocker.repository.nameWithOwner === repo
-        ? `#${blocker.number}`
-        : `${blocker.repository.nameWithOwner}#${blocker.number}`,
+function openIssueIds(nodes, repo) {
+  return nodes
+    .filter((related) => related.state === "OPEN")
+    .map((related) =>
+      related.repository.nameWithOwner === repo
+        ? `#${related.number}`
+        : `${related.repository.nameWithOwner}#${related.number}`,
     );
 }
 
@@ -171,7 +176,8 @@ function toIssue(node, repo) {
     order: null,
     labels: labels.map((label) => label.name),
     labelColors: Object.fromEntries(labels.map((label) => [label.name, `#${label.color}`])),
-    blockedBy: openBlockers(node, repo),
+    blockedBy: openIssueIds(node.blockedBy.nodes, repo),
+    blocks: node.blocking ? openIssueIds(node.blocking.nodes, repo) : null,
     branch: open?.branch ?? suggestedBranch(node),
     assignee: assignee ? assignee.name || assignee.login : "Unassigned",
     assigneeAvatar: assignee?.avatarUrl ?? null,

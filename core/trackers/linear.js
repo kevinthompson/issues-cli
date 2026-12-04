@@ -33,7 +33,7 @@ import {
 /** @typedef {{ nodes: LinearAttachment[] }} LinearAttachments */
 
 /**
- * An issue as ISSUE_FIELDS selects it; `description` and `comments` only come with ISSUE.
+ * An issue as ISSUE_FIELDS selects it; `description`, `comments` and `relations` only come with ISSUE.
  * @typedef {object} LinearIssueNode
  * @property {string} id
  * @property {string} identifier
@@ -57,6 +57,7 @@ import {
  * @property {{ id: string, name: string, color: string } | null} [project]
  * @property {{ nodes: (LinearLabel & { color: string })[] }} labels
  * @property {{ nodes: { type: string, issue: { identifier: string, state: LinearState } }[] }} inverseRelations
+ * @property {{ nodes: { type: string, relatedIssue: { identifier: string, state: LinearState } }[] }} [relations]
  * @property {LinearAttachments} attachments
  * @property {string | null} [description]
  * @property {{ nodes: LinearComment[] }} [comments]
@@ -146,6 +147,7 @@ const TEAM_PROJECTS = `query($team: String!) { team(id: $team) { name
     id name url priority icon color status { name type } projectMilestones(first: 50) { nodes { id name sortOrder } } } } } }`;
 
 const ISSUE = `query($id: String!) { issue(id: $id) { ${ISSUE_FIELDS} description
+  relations(first: 20) { nodes { type relatedIssue { identifier state { type name } } } }
   comments(first: ${COMMENTS}, orderBy: createdAt) { nodes { user { name avatarUrl } botActor { name avatarUrl } createdAt body } } } }`;
 const TEAM_STATES = `query($id: String!) { team(id: $id) { states { nodes { id name type position } } } }`;
 const ASSIGNEE_AND_VIEWER = `query($id: String!) { viewer { id } issue(id: $id) { assignee { id } } }`;
@@ -468,6 +470,11 @@ function toIssue(node, repoName) {
     blockedBy: node.inverseRelations.nodes
       .filter((relation) => relation.type === "blocks" && !isFinished(relation.issue.state))
       .map((relation) => relation.issue.identifier),
+    blocks: node.relations
+      ? node.relations.nodes
+          .filter((relation) => relation.type === "blocks" && !isFinished(relation.relatedIssue.state))
+          .map((relation) => relation.relatedIssue.identifier)
+      : null,
     branch: workBranch(node, pullRequests, repoName),
     assigneeId: node.assignee?.id ?? null,
     assignee: node.assignee?.name ?? "Unassigned",

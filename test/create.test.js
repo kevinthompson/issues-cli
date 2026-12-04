@@ -173,7 +173,7 @@ describe("Beads", () => {
         const [subcommand, ...rest] = args;
         if (subcommand === "version") return { code: 0, stdout: "bd version 1.3.4\n", stderr: "" };
         if (subcommand === "config") return ok({ value: "" });
-        if (subcommand === "list") return ok([]);
+        if (subcommand === "list" || (subcommand === "dep" && rest[0] === "list")) return ok([]);
         if (subcommand === "show") {
           return rest[0] === "notes-a1b"
             ? ok([{ id: "notes-a1b", title: "Blocker", status: "open", priority: 2, created_at: "", updated_at: "" }])

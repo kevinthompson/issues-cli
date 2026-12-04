@@ -34,7 +34,8 @@
 //   tracker.viewerId()         → the person's Linear user ID, for Linear
 //
 // Issue: { id, title, status, priority (0 none … 4 low), order (a number, or null),
-//          labels (names; a Linear label in a group is "group > name"), blockedBy,
+//          labels (names; a Linear label in a group is "group > name"), blockedBy (the IDs of its unfinished
+//          blockers), blocks (the IDs of the unfinished issues it blocks; null until tracker.get loads them, like body),
 //          branch, url (the issue's web page, for Linear and GitHub issues), created, body (null until loaded: tracker.get loads it),
 //          comments ([{ author, avatar (URL or null), created, body }] oldest first, the first 100, for Linear and GitHub issues;
 //          null until tracker.get loads them, like body), updated (when the tracker
@@ -88,6 +89,7 @@
  * @property {number | null} order
  * @property {string[]} labels
  * @property {string[]} blockedBy
+ * @property {string[] | null} [blocks] Null until tracker.get loads them.
  * @property {number} [number]
  * @property {string} [url]
  * @property {string} [linearId]

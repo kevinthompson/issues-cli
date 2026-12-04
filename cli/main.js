@@ -30,9 +30,10 @@ const USAGE = `Usage: issues <command> [options]
 
 Commands:
   tracker [--json]         Print the tracker the repository's issues live in: its kind, name, Linear team or GitHub repository
-  show <id> [--json]       Print an issue as the tracker reads it: title, status, labels, blockers, branch, pull requests,
-                           body and comments (the first 100, oldest first); --json: the whole issue, with the
-                           bodyHash edit needs
+  show <id> [--json]       Print an issue as the tracker reads it: title, status, labels, unfinished blockers, the
+                           unfinished issues it blocks, branch, pull requests, body and comments (the first 100,
+                           oldest first); --json: the whole issue, the issues it blocks as blocks, with the bodyHash
+                           edit needs
   branch <id> [--json]     Print the branch an issue is worked on; refuse an issue an unfinished issue blocks
   setting <key>            Print one of the repository's settings, with its default applied: approval, onApproval,
                            waitForChecks, pushAfterMerge or worktreeFolder
@@ -174,6 +175,7 @@ function issueText(issue) {
     ["Status", issue.status],
     ["Labels", issue.labels.join(", ")],
     ["Blocked by", issue.blockedBy.join(", ")],
+    ["Blocks", (issue.blocks ?? []).join(", ")],
     ["Branch", issue.branch],
     ["Assignee", issue.assignee],
     ["Due", issue.due],
