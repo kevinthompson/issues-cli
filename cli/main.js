@@ -4,7 +4,7 @@ import { text } from "node:stream/consumers";
 import { mainCheckout, repositoryRoot } from "../core/repository.js";
 import { trackerFor } from "../core/trackers/index.js";
 import { approvalSettings, worktreeFolder } from "../core/trackers/setting.js";
-import { linearClient } from "../core/trackers/linear.js";
+import { linearClient, linearTeams } from "../core/trackers/linear.js";
 import { checkGitHubLogin } from "../core/trackers/github.js";
 import { checkBeads, checkBeadsDatabase, checkBeadsInstalled, initializeBeads } from "../core/trackers/beads.js";
 import { isUnstarted, needsNewBranch, STATUSES } from "../core/issue.js";
@@ -62,6 +62,8 @@ Commands:
                            or beads (bd installed and a database in the main checkout); print the fix when they aren't
   auth beads --init        Make the main checkout's Beads database when it has none,
                            named with the initials of the checkout's folder name, then check as auth beads does
+  teams [--json]           Print the Linear teams the API key can see, by name: each key and name. It works in any
+                           folder, whatever the repository's tracker
   context [<words>...]     Print, as JSON, what /issues:create checks before writing: the tracker, after checking its
                            credentials as auth does, its labels (Linear's and GitHub's; null for Beads) and up to 10
                            of its listed issues whose titles share the most words with <words>
@@ -314,6 +316,13 @@ async function auth([kind, ...rest]) {
   const check = AUTH_CHECKS[kind];
   if (!check || rest.length) throw new UsageError(`auth needs one tracker: ${Object.keys(AUTH_CHECKS).join(", ")}`);
   await check();
+}
+
+async function teams(args) {
+  if (args.some((arg) => arg !== "--json")) throw new UsageError("teams takes only --json");
+  const linearTeamList = await linearTeams();
+  if (args.includes("--json")) console.log(JSON.stringify(linearTeamList));
+  else for (const { key, name } of linearTeamList) console.log(`${key}\t${name}`);
 }
 
 const MAX_SIMILAR_ISSUES = 10;
@@ -694,6 +703,7 @@ const COMMANDS = {
   setting,
   config: configCommand,
   auth,
+  teams,
   context,
   scopes,
   list,
