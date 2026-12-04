@@ -450,7 +450,8 @@ export async function githubTracker({ root: projectRoot, on }, setting) {
   }
 
   /** @param {import("./index.js").NewIssue} fields */
-  async function create({ title, body, labels: names = [], assignToMe = false, blockedBy = [] }) {
+  async function create({ title, body, labels: names = [], assignToMe = false, blockedBy = [], scope }) {
+    if (scope !== undefined) throw new Error(`${repo} has one list, so it has no scope ${scope} to file an issue in`);
     if (names.length) refuseUnknownLabels(names, await labels(), repo);
     const blockerIds = await restIssueIds(blockedBy);
     const fields = [

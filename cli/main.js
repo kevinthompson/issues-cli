@@ -139,13 +139,15 @@ Commands:
                            Record issues as blocking the issue, or no longer blocking it, keeping its other relations,
                            and announce the change; refuse, changing nothing, an ID the tracker can't find or one to
                            remove that doesn't block the issue
-  create --title <title> --body-file <file> [--label <name>]... [--assign-me] [--blocked-by <id>]... [--json]
+  create --title <title> --body-file <file> [--label <name>]... [--assign-me] [--blocked-by <id>]... [--scope <scope>] [--json]
                            Create an issue in the tracker's default status with the file, or standard input when
                            <file> is -, as its body, announce the change and print its ID; --json: print { id, url },
                            url being null for Beads. --label: apply a label by name, refusing, creating nothing, a name
                            the tracker has no label by, except in Beads, which takes any; --assign-me: assign it to
                            the person, in Linear and GitHub; --blocked-by: record an issue as blocking it, refusing,
-                           creating nothing, an ID the tracker can't find
+                           creating nothing, an ID the tracker can't find; --scope: file it in a Linear project, or a
+                           project's milestone, by the scope ID scopes prints, refusing, creating nothing, any other
+                           scope
   comment <id> --body-file <file>
                            Post the file's Markdown, or standard input's when <file> is -, as a comment on the issue
                            and announce the change; refuse, posting nothing, an empty body or an unknown issue
@@ -679,8 +681,16 @@ async function blockers(args) {
 }
 
 function createOptions(args) {
-  const options = { title: null, bodyFile: null, labels: [], assignToMe: false, blockedBy: [], json: false };
-  const valueFlags = { "--title": "title", "--body-file": "bodyFile" };
+  const options = {
+    title: null,
+    bodyFile: null,
+    labels: [],
+    assignToMe: false,
+    blockedBy: [],
+    scope: undefined,
+    json: false,
+  };
+  const valueFlags = { "--title": "title", "--body-file": "bodyFile", "--scope": "scope" };
   const listFlags = { "--label": "labels", "--blocked-by": "blockedBy" };
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
@@ -699,10 +709,10 @@ function createOptions(args) {
 }
 
 async function create(args) {
-  const { title, bodyFile, labels, assignToMe, blockedBy, json } = createOptions(args);
+  const { title, bodyFile, labels, assignToMe, blockedBy, scope, json } = createOptions(args);
   const body = await readBody(bodyFile);
   const created = await refusingChanges(async () =>
-    createIssue(await currentTracker(), { title, body, labels, assignToMe, blockedBy }),
+    createIssue(await currentTracker(), { title, body, labels, assignToMe, blockedBy, scope }),
   );
   console.log(json ? JSON.stringify(created) : created.id);
 }

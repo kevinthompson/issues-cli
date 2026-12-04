@@ -32,11 +32,12 @@
 //                                 one of the IDs or one to remove doesn't block it)
 //   tracker.start(issue)        → marks the issue in progress
 //   tracker.create(fields)      → { id, url (null for Beads) } of a new issue in the tracker's default status, made
-//                                 from { title, body, labels, assignToMe, blockedBy }: labels by name, as update
+//                                 from { title, body, labels, assignToMe, blockedBy, scope }: labels by name, as update
 //                                 takes them, which Beads takes as given; assignToMe assigns the person, for Linear
-//                                 and GitHub; blockedBy, issue IDs recorded as blocking it. Refused, creating
-//                                 nothing, when the tracker has no label by one of the names or no issue by one of
-//                                 the IDs
+//                                 and GitHub; blockedBy, issue IDs recorded as blocking it; scope, the ID of a Linear
+//                                 project's or milestone's scope to file it in. Refused, creating nothing, when the
+//                                 tracker has no label by one of the names, no issue by one of the IDs or no such
+//                                 project or milestone scope
 //   tracker.comment(issue, body) → posts the Markdown body as a comment on the issue, as the person
 //   tracker.viewerId()         → the person's Linear user ID, for Linear
 //
@@ -157,6 +158,7 @@
  * @property {string[]} [labels]
  * @property {boolean} [assignToMe]
  * @property {string[]} [blockedBy]
+ * @property {string} [scope] A Linear project's or milestone's scope ID.
  */
 
 /** @typedef {{ id: string, url: string | null }} CreatedIssue */
