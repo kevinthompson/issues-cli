@@ -1,12 +1,11 @@
 // `issues worktree`: opens a branch in a worktree of the repository holding a folder and returns its path and whether
 // it was created. The worktree is the branch's existing one, else a new checkout at
-// ~/.herdr/worktrees/<repository>/<branch>, where the Herdr app makes its own. A new worktree gets a copy of the main
-// checkout's .claude/settings.local.json before the repository's worktreeSetup command runs. Progress goes to stderr,
-// leaving stdout for the result main.js prints. Given an issue rather than a branch, `issues worktree` first marks it
+// ~/.herdr/worktrees/<repository>/<branch>, where the Herdr app makes its own, and where the repository's
+// worktreeSetup command then runs. Progress goes to stderr, leaving stdout for the result main.js prints. Given an issue rather than a branch, `issues worktree` first marks it
 // in progress when it's in triage, backlog or todo (main.js). Opening a space on the worktree is the panel's job
 // (mod/issue-space.js).
 import { spawn } from "node:child_process";
-import { access, copyFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { access, rename, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { exec, home } from "./herdr.js";
 import { worktreeFor } from "../mod/worktree.js";
@@ -39,11 +38,6 @@ async function gitOrFail(cwd, args) {
 }
 
 const hasRef = async (cwd, ref) => (await git(cwd, ["show-ref", "--quiet", "--verify", ref])).ok;
-
-async function isInstalled(command) {
-  const result = await exec("sh", ["-c", 'command -v "$1"', "sh", command]).catch(() => null);
-  return result?.code === 0;
-}
 
 const branchFolderName = (branch) => branch.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
 
@@ -153,40 +147,12 @@ async function runWorktreeSetup(path, main) {
   }
 }
 
-// Git leaves the main checkout's git-ignored .claude/settings.local.json behind, so Claude sessions in the worktree
-// would otherwise miss the person's own settings for the repository, such as the MCP servers they turned off.
-async function copyLocalClaudeSettings(path, main) {
-  const settings = join(".claude", "settings.local.json");
-  if (!(await exists(join(main, settings)))) return;
-  await mkdir(join(path, ".claude"), { recursive: true });
-  await copyFile(join(main, settings), join(path, settings));
-}
-
-// A space's shell loads .envrc as soon as it opens. Content already allowed in the main checkout is trusted.
-async function allowEnvrc(path, main) {
-  if (!(await exists(join(path, ".envrc"))) || !(await isInstalled("direnv"))) return;
-  const [worktreeEnvrc, mainEnvrc] = await Promise.all(
-    [path, main].map((folder) => readFile(join(folder, ".envrc")).catch(() => null)),
-  );
-  if (!mainEnvrc || !worktreeEnvrc.equals(mainEnvrc)) {
-    progress(`${path}/.envrc differs from the main checkout's; review it, then run \`direnv allow\` there`);
-    return;
-  }
-  const status = await exec("direnv", ["status", "--json"], { cwd: main });
-  const allowed = status.code === 0 ? JSON.parse(status.stdout)?.state?.foundRC?.allowed : null;
-  if (allowed === 0) await exec("direnv", ["allow", path]);
-}
-
 export async function openWorktree({ cwd, branch, isNew = false }) {
   const commonDir = await git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   if (!commonDir.ok) throw new Error("not in a git repository");
   const common = commonDir.out,
     main = dirname(common);
   const { path, created } = await checkoutFolder({ branch, isNew, main, common });
-  if (created) {
-    await copyLocalClaudeSettings(path, main);
-    await runWorktreeSetup(path, main);
-  }
-  await allowEnvrc(path, main);
+  if (created) await runWorktreeSetup(path, main);
   return { path, created };
 }

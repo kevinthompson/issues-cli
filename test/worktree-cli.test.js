@@ -128,21 +128,6 @@ test("issues worktree <id> warns when the start is refused and still opens the w
   assert.ok(existsSync(join(process.env.HOME, ".herdr/worktrees/repo/7-refuse-it")));
 });
 
-test("issues worktree copies the main checkout's local Claude settings into a new worktree", (t) => {
-  const repository = createRepository(temporaryFolder(t));
-  mkdirSync(join(repository, ".claude"));
-  writeFileSync(join(repository, ".claude/settings.local.json"), '{ "disableClaudeAiConnectors": true }\n');
-
-  const result = runIssues(repository, ["worktree", "--branch", "local-settings"]);
-
-  assert.equal(result.status, 0, result.stderr);
-  const worktree = join(process.env.HOME, ".herdr/worktrees/repo/local-settings");
-  assert.equal(
-    readFileSync(join(worktree, ".claude/settings.local.json"), "utf8"),
-    '{ "disableClaudeAiConnectors": true }\n',
-  );
-});
-
 // herdr-app and hc programs on the PATH that record any run, so a test can show the CLI never runs them.
 function recordingHerdr(t) {
   const bin = join(temporaryFolder(t), "bin"),
