@@ -379,6 +379,53 @@ export async function githubTracker({ root: projectRoot, on }, setting) {
     if (status === "todo" && current.assigneeLogins.includes(login)) await assignees(issue, "DELETE", login);
   }
 
+  // The REST ID GitHub's dependencies API takes for an issue, #N or owner/name#N, in place of its number; null when
+  // there's no such issue, or it's a pull request.
+  /** @param {string} id */
+  async function restIssueId(id) {
+    const match = /^(?:([^\s/#]+\/[^\s/#]+))?#?(\d+)$/.exec(id);
+    if (!match) return null;
+    const [, issueRepo = repo, number] = match;
+    const answer = await gh([
+      "api",
+      `repos/${issueRepo}/issues/${number}`,
+      "--jq",
+      "select(.pull_request == null) | .id",
+    ])
+      .then((stdout) => stdout.trim())
+      .catch(noResult);
+    return answer || null;
+  }
+
+  /** @param {import("./index.js").NewIssue} fields */
+  async function create({ title, body, labels: names = [], assignToMe = false, blockedBy = [] }) {
+    if (names.length) refuseUnknownLabels(names, await labels(), repo);
+    const blockerIds = await Promise.all(blockedBy.map(restIssueId));
+    const unknownBlockers = blockedBy.filter((_, index) => !blockerIds[index]);
+    if (unknownBlockers.length) throw new Error(`${repo} has no issue ${unknownBlockers.join(", ")}`);
+    const fields = [
+      `title=${title}`,
+      `body=${body}`,
+      ...names.map((name) => `labels[]=${name}`),
+      ...(assignToMe ? [`assignees[]=${await viewer()}`] : []),
+    ];
+    /** @type {{ number: number, html_url: string }} */
+    const created = JSON.parse(
+      await gh(["api", "-X", "POST", `repos/${repo}/issues`, ...fields.flatMap((field) => ["-f", field])]),
+    );
+    for (const blockerId of blockerIds) {
+      await gh([
+        "api",
+        "-X",
+        "POST",
+        `repos/${repo}/issues/${created.number}/dependencies/blocked_by`,
+        "-F",
+        `issue_id=${blockerId}`,
+      ]);
+    }
+    return { id: `#${created.number}`, url: created.html_url };
+  }
+
   return {
     kind: "github",
     name: "GitHub",
@@ -416,5 +463,6 @@ export async function githubTracker({ root: projectRoot, on }, setting) {
     async start(issue) {
       await setStatus(issue, "in-progress");
     },
+    create,
   };
 }

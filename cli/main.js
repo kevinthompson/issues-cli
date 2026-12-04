@@ -18,6 +18,7 @@ import {
   ChangeRefusal,
   changeIssueLabels,
   checkIssueItems,
+  createIssue,
   editIssueBody,
   MissingItemRefusal,
   setIssueStatus,
@@ -118,6 +119,13 @@ Commands:
                            Add and remove the issue's labels by name, keeping its others, and announce the change;
                            refuse, changing nothing, a name the tracker has no label by. A Linear label in a group
                            is named "group > name"
+  create --title <title> --body-file <file> [--label <name>]... [--assign-me] [--blocked-by <id>]... [--json]
+                           Create an issue in the tracker's default status with the file, or standard input when
+                           <file> is -, as its body, announce the change and print its ID; --json: print { id, url },
+                           url being null for Beads. --label: apply a label by name, refusing, creating nothing, a name
+                           the tracker has no label by, except in Beads, which takes any; --assign-me: assign it to
+                           the person, in Linear and GitHub; --blocked-by: record an issue as blocking it, refusing,
+                           creating nothing, an ID the tracker can't find
 
 Options:
   -h, --help               Print this help`;
@@ -621,6 +629,35 @@ async function label(args) {
   console.log(`${issue.id}: ${changes.join(", ")}`);
 }
 
+function createOptions(args) {
+  const options = { title: null, bodyFile: null, labels: [], assignToMe: false, blockedBy: [], json: false };
+  const valueFlags = { "--title": "title", "--body-file": "bodyFile" };
+  const listFlags = { "--label": "labels", "--blocked-by": "blockedBy" };
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === "--assign-me") options.assignToMe = true;
+    else if (arg === "--json") options.json = true;
+    else if (valueFlags[arg] || listFlags[arg]) {
+      if (index + 1 >= args.length) throw new UsageError(`create: ${arg} needs a value`);
+      const value = args[++index];
+      if (valueFlags[arg]) options[valueFlags[arg]] = value;
+      else options[listFlags[arg]].push(value);
+    } else throw new UsageError(`create: unexpected ${arg}`);
+  }
+  if (!options.title?.trim() || !options.bodyFile)
+    throw new UsageError("create needs --title <title> and --body-file <file>");
+  return options;
+}
+
+async function create(args) {
+  const { title, bodyFile, labels, assignToMe, blockedBy, json } = createOptions(args);
+  const body = await readBody(bodyFile);
+  const created = await refusingChanges(async () =>
+    createIssue(await currentTracker(), { title, body, labels, assignToMe, blockedBy }),
+  );
+  console.log(json ? JSON.stringify(created) : created.id);
+}
+
 const COMMANDS = {
   tracker,
   show,
@@ -643,6 +680,7 @@ const COMMANDS = {
   edit,
   check,
   label,
+  create,
 };
 
 const HELP_FLAGS = ["-h", "--help"];
