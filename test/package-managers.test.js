@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { stubHerdr } from "./support/herdr.js";
+import { stubHost } from "./support/host.js";
 import { packageManagers } from "../core/package-managers.js";
 import { bdMissing, ghMissing } from "../core/trackers/problems.js";
 
@@ -12,7 +12,7 @@ function computerWith(t, { devboxGlobals = null, brew = false } = {}) {
   const missing = () => {
     throw Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" });
   };
-  stubHerdr(t, {
+  stubHost(t, {
     exec: async (command, args) => {
       if (command === "devbox" && devboxGlobals !== null && args.join(" ") === "global list") {
         return { code: 0, stdout: devboxGlobals, stderr: "" };

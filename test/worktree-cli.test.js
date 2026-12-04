@@ -158,39 +158,20 @@ test("issues worktree puts a new worktree under the top level's worktreeFolder w
   assert.equal(result.stdout, `cd ${join(process.env.HOME, "top-level/repo/foldered")}\n`);
 });
 
-test("issues worktree reuses a branch's existing worktree in the Herdr app's folder", (t) => {
+test("issues worktree reuses a branch's existing worktree outside the worktree folder", (t) => {
   const repository = createRepository(temporaryFolder(t));
-  const herdrWorktree = join(process.env.HOME, ".herdr/worktrees/repo/older");
-  git(repository, "worktree", "add", "-q", "-b", "older", herdrWorktree);
+  const otherWorktree = join(process.env.HOME, "elsewhere/repo/older");
+  git(repository, "worktree", "add", "-q", "-b", "older", otherWorktree);
 
   const result = runIssues(repository, ["worktree", "--branch", "older", "--json"]);
 
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), { path: herdrWorktree, created: false });
+  assert.deepEqual(JSON.parse(result.stdout), { path: otherWorktree, created: false });
 });
 
-// herdr-app and hc programs on the PATH that record any run, so a test can show the CLI never runs them.
-function recordingHerdr(t) {
-  const bin = join(temporaryFolder(t), "bin"),
-    runs = join(bin, "runs");
-  mkdirSync(bin);
-  writeFileSync(runs, "");
-  for (const name of ["herdr-app", "hc"]) {
-    writeFileSync(join(bin, name), `#!/bin/sh\necho "${name} $*" >> '${runs}'\n`);
-    chmodSync(join(bin, name), 0o755);
-  }
-  return { bin, herdrRuns: () => readFileSync(runs, "utf8") };
-}
-
-test("issues worktree --json prints the worktree's path and whether it was created, without running Herdr", (t) => {
+test("issues worktree --json prints the worktree's path and whether it was created", (t) => {
   const repository = createRepository(temporaryFolder(t));
-  const { bin, herdrRuns } = recordingHerdr(t);
-  const run = () =>
-    spawnSync(process.execPath, [issuesCli, "worktree", "--branch", "quiet", "--json"], {
-      cwd: repository,
-      encoding: "utf8",
-      env: { ...process.env, PATH: [bin, dirname(process.execPath), gitFolder, "/usr/bin", "/bin"].join(":") },
-    });
+  const run = () => runIssues(repository, ["worktree", "--branch", "quiet", "--json"]);
   const path = join(process.env.HOME, ".local/share/issues/worktrees/repo/quiet");
 
   const created = run();
@@ -199,7 +180,6 @@ test("issues worktree --json prints the worktree's path and whether it was creat
   assert.equal(created.status, 0, created.stderr);
   assert.deepEqual(JSON.parse(created.stdout), { path, created: true });
   assert.deepEqual(JSON.parse(reused.stdout), { path, created: false });
-  assert.equal(herdrRuns(), "");
 });
 
 test("issues worktree prints only the line that changes to the worktree", (t) => {
@@ -209,14 +189,4 @@ test("issues worktree prints only the line that changes to the worktree", (t) =>
 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, `cd ${join(process.env.HOME, ".local/share/issues/worktrees/repo/plain")}\n`);
-});
-
-test("issues worktree refuses the options that named Herdr spaces", (t) => {
-  const repository = createRepository(temporaryFolder(t));
-
-  for (const option of ["--name", "--issue"]) {
-    const result = runIssues(repository, ["worktree", "--branch", "named", option, "value"]);
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, new RegExp(`unexpected ${option}`));
-  }
 });

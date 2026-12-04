@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
-import { defaults, stubHerdr } from "./support/herdr.js";
+import { defaults, stubHost } from "./support/host.js";
 import { createRepository, git, temporaryFolder } from "./support/repository.js";
 import { forgetLookups } from "../core/lookups.js";
 import { main } from "../cli/main.js";
@@ -13,7 +13,7 @@ beforeEach(() => forgetLookups());
 // `bd` runs in.
 function stubBd(t, { installed = true } = {}) {
   const folders = [];
-  stubHerdr(t, {
+  stubHost(t, {
     exec: async (command, args, options) => {
       if (command !== "bd") return defaults.exec(command, args, options);
       if (!installed) throw Object.assign(new Error("spawn bd ENOENT"), { code: "ENOENT" });
@@ -105,7 +105,7 @@ async function authInit(t) {
 // Stubs `bd`, whose init makes the database's metadata, recording each command it runs.
 function stubBdInit(t) {
   const commands = [];
-  stubHerdr(t, {
+  stubHost(t, {
     exec: async (command, args, options) => {
       if (command !== "bd") return defaults.exec(command, args, options);
       commands.push(args);

@@ -1,2 +1,2 @@
-mod/gpui-kit.d.ts
 node_modules/
+.claude/settings.local.json

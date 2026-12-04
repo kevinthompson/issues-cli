@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { stubHerdr } from "./support/herdr.js";
+import { stubHost } from "./support/host.js";
 import { githubTracker } from "../core/trackers/github.js";
 
 const REPO = "owner/name";
@@ -58,7 +58,7 @@ async function trackerWith(t, nodes) {
   const restRequests = [],
     issueEdits = [];
   const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
-  stubHerdr(t, {
+  stubHost(t, {
     exec: async (command, args) => {
       if (command === "git") return { code: 1, stdout: "", stderr: "" };
       if (args[1] === "graphql") {

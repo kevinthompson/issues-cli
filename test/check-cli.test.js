@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { defaults, stubHerdrCountingAnnouncements } from "./support/herdr.js";
+import { defaults, stubHostCountingAnnouncements } from "./support/host.js";
 import { saveLinearKeyFile } from "./support/linear-key.js";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 import { forgetLookups } from "../core/lookups.js";
@@ -24,7 +24,7 @@ function trackedRepository(t, setting) {
 
 const ok = (value) => ({ code: 0, stdout: JSON.stringify(value), stderr: "" });
 
-// Each tracker holds one issue whose body starts as BODY; saved() reads the bodies it was sent, and the panel
+// Each tracker holds one issue whose body starts as BODY; saved() reads the bodies it was sent, and the change
 // announcements are counted.
 const TRACKERS = {
   beads(t) {
@@ -39,7 +39,7 @@ const TRACKERS = {
     };
     const saved = [],
       counts = { announcements: 0 };
-    stubHerdrCountingAnnouncements(t, counts, {
+    stubHostCountingAnnouncements(t, counts, {
       exec: async (command, args, options) => {
         if (command !== "bd") return defaults.exec(command, args, options);
         if (args[0] === "version") return { code: 0, stdout: "bd version 1.3.4\n", stderr: "" };
@@ -77,7 +77,7 @@ const TRACKERS = {
     };
     const saved = [],
       counts = { announcements: 0 };
-    stubHerdrCountingAnnouncements(t, counts, {
+    stubHostCountingAnnouncements(t, counts, {
       exec: async (command, args, options) => {
         if (command !== "gh") return defaults.exec(command, args, options);
         if (args.includes("PATCH")) {
@@ -120,7 +120,7 @@ const TRACKERS = {
       else data = { team: { name: "Web", projects: { nodes: [] } } };
       return { status: 200, ok: true, text: async () => JSON.stringify({ data }) };
     });
-    stubHerdrCountingAnnouncements(t, counts, {});
+    stubHostCountingAnnouncements(t, counts, {});
     trackedRepository(t, { tracker: "linear", team: "WEB" });
     return { id: "WEB-1", saved, counts };
   },
@@ -139,7 +139,7 @@ async function run(t, args) {
 }
 
 for (const [kind, issueIn] of Object.entries(TRACKERS)) {
-  test(`check checks every unchecked item in a ${kind} issue and refreshes the panels`, async (t) => {
+  test(`check checks every unchecked item in a ${kind} issue and announces the change`, async (t) => {
     const { id, saved, counts } = issueIn(t);
     const result = await run(t, ["check", id]);
     assert.equal(result.code, 0, result.err);

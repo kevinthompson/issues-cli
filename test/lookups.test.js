@@ -2,17 +2,17 @@ import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
-import { defaults, stubHerdr } from "./support/herdr.js";
+import { defaults, stubHost } from "./support/host.js";
 import { createRepository, git, temporaryFolder } from "./support/repository.js";
 import { mainCheckout, repositoryRoot } from "../core/repository.js";
 import { forgetLookups } from "../core/lookups.js";
 import { trackerFor } from "../core/trackers/index.js";
 import { saveSetupChoices, settingsPath, trackerSetting } from "../core/trackers/setting.js";
 
-// The git commands the mod's modules run during the test, each as one string, while still running them.
+// The git commands core's modules run during the test, each as one string, while still running them.
 function recordGitCommands(t) {
   const commands = [];
-  stubHerdr(t, {
+  stubHost(t, {
     exec: (command, args = [], options) => {
       if (command === "git") commands.push(args.join(" "));
       return defaults.exec(command, args, options);
@@ -88,7 +88,7 @@ test("issues.json is read once, until the lookups are forgotten", async (t) => {
   assert.equal((await trackerSetting(project)).repo, "owner/second");
 });
 
-test("saving the setup view's choices forgets the issues.json it read", async (t) => {
+test("saving setup choices forgets the issues.json it read", async (t) => {
   const repository = createRepository(temporaryFolder(t));
   const project = { root: repository, on: null };
   writeSettings({ repos: {} });

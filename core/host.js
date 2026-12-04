@@ -1,6 +1,6 @@
 // The environment core/ runs in, which core defines and its runner provides with setHost before calling it: the
-// issues CLI a Node host (cli/node-host.js), and the Herdr mod a host built on the app (mod/host.js), which reaches
-// checkouts on other machines through `on`. Core's modules import these delegates rather than any app's module.
+// issues CLI a Node host (cli/node-host.js), and another client a host of its own, which can reach checkouts on
+// other machines through `on`. Core's modules import these delegates rather than any client's module.
 
 /**
  * @typedef {{ code: number, stdout: string, stderr: string }} ExecResult
@@ -10,7 +10,6 @@
  *   writeTextFile(path: string, text: string, expected: string | null): Promise<null>,
  *   folderNames(path: string): Promise<string[]>,
  *   home(): string,
- *   appHome(): string,
  * }} Host
  */
 
@@ -45,6 +44,3 @@ export const writeTextFile = (path, text, expected) => host().writeTextFile(path
 export const folderNames = (path) => host().folderNames(path);
 
 export const home = () => host().home();
-
-// Herdr's own folder, where settings lived before they moved to ~/.config/issues.
-export const appHome = () => host().appHome();

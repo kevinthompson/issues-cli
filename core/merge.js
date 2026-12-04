@@ -146,9 +146,9 @@ export async function checkMerge(issue, project) {
 }
 
 // Merges the issue's branch into main with a merge commit. When the merged tree matches the branch's, it then marks
-// the issue done, tells every panel, and with pushAfterMerge pushes main; otherwise main moved on and holds a tree
+// the issue done, announces the change, and with pushAfterMerge pushes main; otherwise main moved on and holds a tree
 // the branch never tested, so it leaves the issue open and main unpushed for finishVerifiedMerge. A conflicting merge
-// is aborted, leaving the main checkout as it was. Returns { mainBranch, pushed, needsVerifying }. It tells the panels
+// is aborted, leaving the main checkout as it was. Returns { mainBranch, pushed, needsVerifying }. It tells clients
 // with announceChange, by default touching the shared context's changed stamp.
 /**
  * @param {Issue} issue
@@ -179,9 +179,9 @@ export async function mergeIssue(issue, tracker, project, announceChange = touch
   return { ...(await markDoneAndPush(issue, tracker, project, main, announceChange)), needsVerifying };
 }
 
-// Finishes a merge that needed verifying, once main passes: marks the issue done, tells every panel, and with
+// Finishes a merge that needed verifying, once main passes: marks the issue done, announces the change, and with
 // pushAfterMerge pushes main. Refuses, changing nothing, unless the issue's branch is merged into main. Returns
-// { mainBranch, pushed }. It tells the panels as mergeIssue does.
+// { mainBranch, pushed }. It announces the change as mergeIssue does.
 /**
  * @param {Issue} issue
  * @param {Tracker} tracker

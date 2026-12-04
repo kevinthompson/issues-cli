@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, test } from "node:test";
-import { defaults, stubHerdrCountingAnnouncements } from "./support/herdr.js";
+import { defaults, stubHostCountingAnnouncements } from "./support/host.js";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 import { forgetLookups } from "../core/lookups.js";
 import { settingsPath } from "../core/trackers/setting.js";
@@ -16,7 +16,7 @@ beforeEach(() => forgetLookups());
 afterEach(() => process.chdir(startingFolder));
 
 // A repository tracked in Beads holding one issue, whose stubbed `bd` saves each new description into it so a
-// later `show` reads it; the panel announcements are counted.
+// later `show` reads it; the change announcements are counted.
 function beadsRepository(t) {
   const repository = createRepository(temporaryFolder(t));
   mkdirSync(join(repository, ".beads"));
@@ -35,7 +35,7 @@ function beadsRepository(t) {
   const updates = [];
   const counts = { announcements: 0 };
   const ok = (value) => ({ code: 0, stdout: JSON.stringify(value), stderr: "" });
-  stubHerdrCountingAnnouncements(t, counts, {
+  stubHostCountingAnnouncements(t, counts, {
     exec: async (command, args, options) => {
       if (command !== "bd") return defaults.exec(command, args, options);
       if (args[0] === "version") return { code: 0, stdout: "bd version 1.3.4\n", stderr: "" };
@@ -78,7 +78,7 @@ async function readBodyHash(t, id) {
   return JSON.parse(result.out).bodyHash;
 }
 
-test("edit saves the body read with show and refreshes the panels", async (t) => {
+test("edit saves the body read with show and announces the change", async (t) => {
   const { record, updates, counts, bodyFile } = beadsRepository(t);
   const hash = await readBodyHash(t, record.id);
   const result = await run(t, ["edit", record.id, "--body-file", bodyFile("- [x] A criterion\n"), "--body-hash", hash]);

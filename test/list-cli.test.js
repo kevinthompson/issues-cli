@@ -13,7 +13,7 @@ const issue = (id, status, title) => ({ id, status, title, priority: 0, labels: 
 const SCOPES = [
   { id: "mine", label: "My issues" },
   { id: "team", label: "Issues", group: "Core" },
-  { id: "project:p1", label: "Panel", group: "Core Projects", milestones: [{ id: "project:p1:m1", label: "Beta" }] },
+  { id: "project:p1", label: "Website", group: "Core Projects", milestones: [{ id: "project:p1:m1", label: "Beta" }] },
 ];
 
 const ISSUES_BY_SCOPE = {
@@ -55,9 +55,12 @@ test("scopes prints each scope's ID, label and group, default first, milestones 
   assert.equal(result.code, 0, result.err);
   assert.equal(
     result.out,
-    ["mine\tMy issues", "team\tIssues\tCore", "project:p1\tPanel\tCore Projects", "project:p1:m1\tBeta\tPanel"].join(
-      "\n",
-    ),
+    [
+      "mine\tMy issues",
+      "team\tIssues\tCore",
+      "project:p1\tWebsite\tCore Projects",
+      "project:p1:m1\tBeta\tWebsite",
+    ].join("\n"),
   );
 });
 

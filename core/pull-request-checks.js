@@ -1,6 +1,6 @@
 // The checks on a branch's pull request, read with `gh pr checks`: { failing, pending }, each a list of check
-// names, or { error } when gh's answer can't be read. `issues finish` (cli/finish.js) and the panel's finished spaces
-// (finished-spaces.js) wait on them when waitForChecks is true.
+// names, or { error } when gh's answer can't be read. `issues finish` (cli/finish.js) waits on them when
+// waitForChecks is true.
 import { exec } from "./host.js";
 
 const FAILED_BUCKETS = ["fail", "cancel"];

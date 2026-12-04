@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { defaults, stubHerdrCountingAnnouncements } from "./support/herdr.js";
+import { defaults, stubHostCountingAnnouncements } from "./support/host.js";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 import { forgetLookups } from "../core/lookups.js";
 import { settingsPath } from "../core/trackers/setting.js";
@@ -15,7 +15,7 @@ beforeEach(() => forgetLookups());
 afterEach(() => process.chdir(startingFolder));
 
 // A repository tracked in Beads holding one issue labeled ui, whose stubbed `bd` knows the labels ui and bug and
-// applies each label change to the issue, so a later `show` reads it; the panel announcements are counted.
+// applies each label change to the issue, so a later `show` reads it; the change announcements are counted.
 function beadsRepository(t) {
   const repository = createRepository(temporaryFolder(t));
   mkdirSync(join(repository, ".beads"));
@@ -35,7 +35,7 @@ function beadsRepository(t) {
   const changes = [];
   const counts = { announcements: 0 };
   const ok = (value) => ({ code: 0, stdout: JSON.stringify(value), stderr: "" });
-  stubHerdrCountingAnnouncements(t, counts, {
+  stubHostCountingAnnouncements(t, counts, {
     exec: async (command, args, options) => {
       if (command !== "bd") return defaults.exec(command, args, options);
       if (args[0] === "version") return { code: 0, stdout: "bd version 1.3.4\n", stderr: "" };
@@ -64,7 +64,7 @@ async function run(t, args) {
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
-test("label adds and removes labels, keeping the issue's others, and refreshes the panels", async (t) => {
+test("label adds and removes labels, keeping the issue's others, and announces the change", async (t) => {
   const { record, changes, counts } = beadsRepository(t);
   const added = await run(t, ["label", record.id, "--add", "bug"]);
   assert.equal(added.code, 0, added.err);

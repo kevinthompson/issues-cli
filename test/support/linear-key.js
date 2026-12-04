@@ -1,4 +1,4 @@
-// Saves a Linear API key in the key file under the temporary home, as the panel's setup view would.
+// Saves a Linear API key in the key file under the temporary home, as saveLinearKey would.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { linearKeyPath } from "../../core/trackers/linear.js";

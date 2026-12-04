@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { describe, test } from "node:test";
-import { defaults, stubHerdr } from "./support/herdr.js";
+import { defaults, stubHost } from "./support/host.js";
 import { commitFile, createClonedRepository, createRepository, git, temporaryFolder } from "./support/repository.js";
 import { forgetLookups } from "../core/lookups.js";
 import { settingsPath } from "../core/trackers/setting.js";
@@ -50,7 +50,7 @@ describe("isMergedInto", () => {
 describe("branchState", () => {
   // gh can't answer for these repositories, as for a repository whose origin isn't on GitHub.
   const withoutGitHub = (t) =>
-    stubHerdr(t, {
+    stubHost(t, {
       exec: (command, args, options) =>
         command === "gh"
           ? Promise.resolve({ code: 1, stdout: "", stderr: "not a GitHub repository" })
@@ -144,7 +144,7 @@ describe("branchState", () => {
     // open one. Returns the repository and the commands run, as "git fetch …" or "gh pr …".
     function reviewedClone(t, entry = {}) {
       const commands = [];
-      stubHerdr(t, {
+      stubHost(t, {
         exec: (command, args, options) => {
           commands.push([command, ...args].join(" "));
           return command === "gh"

@@ -9,7 +9,7 @@ export const git = (cwd, ...args) =>
 
 // A folder for the test's repositories, removed when the test ends.
 export function temporaryFolder(t) {
-  const folder = realpathSync(mkdtempSync(join(tmpdir(), "herdr-issues-test-")));
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "issues-cli-test-")));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   return folder;
 }

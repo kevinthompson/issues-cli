@@ -14,7 +14,7 @@ afterEach(() => process.chdir(startingFolder));
 
 const SCOPES = [
   { id: "mine", label: "My issues" },
-  { id: "project:p1", label: "Panel", group: "Core Projects", url: "https://l/p1", milestones: [] },
+  { id: "project:p1", label: "Website", group: "Core Projects", url: "https://l/p1", milestones: [] },
 ];
 
 const ISSUE = { id: "CORE-7", title: "Fix it", url: "https://l/CORE-7" };
@@ -64,19 +64,19 @@ test("published prints nulls for a checkout nothing is published for", async (t)
 test("publish-scope publishes a scope for the main checkout, which published prints from a worktree", async (t) => {
   const { repository } = trackedWorktree(t);
 
-  const result = await run(t, "publish-scope", "project:p1", "--source", "a test panel");
+  const result = await run(t, "publish-scope", "project:p1", "--source", "a test client");
 
   assert.equal(result.code, 0, result.err);
   assert.deepEqual((await published(t)).scope, {
-    source: "a test panel",
+    source: "a test client",
     repo: repository,
     tracker: "linear",
     team: "CORE",
     scope: {
       id: "project:p1",
       kind: "project",
-      label: "Panel",
-      project: { name: "Panel", url: "https://l/p1" },
+      label: "Website",
+      project: { name: "Website", url: "https://l/p1" },
       milestone: null,
     },
   });
@@ -113,8 +113,8 @@ test("publish-open publishes the issue open in this checkout, and --none that no
     link: ISSUE.url,
   });
 
-  assert.equal((await run(t, "publish-open", "--none", "--source", "a test panel")).code, 0);
-  assert.deepEqual((await published(t)).open, { source: "a test panel", root: null });
+  assert.equal((await run(t, "publish-open", "--none", "--source", "a test client")).code, 0);
+  assert.deepEqual((await published(t)).open, { source: "a test client", root: null });
 });
 
 test("publish-open refuses an issue the tracker doesn't have", async (t) => {
@@ -127,7 +127,7 @@ test("publish-open refuses an issue the tracker doesn't have", async (t) => {
   assert.equal((await published(t)).open, null);
 });
 
-test("announce-change touches the changed stamp the panels watch", async (t) => {
+test("announce-change touches the changed stamp clients watch", async (t) => {
   trackedWorktree(t);
 
   assert.equal((await run(t, "announce-change")).code, 0);

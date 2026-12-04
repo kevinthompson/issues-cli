@@ -1,6 +1,5 @@
 // What stops a tracker from loading that the person can fix: each is an Error whose `fix` says what to do,
-// in Markdown, and whose `code`, when set, names a problem the setup view can fix itself. The panel shows these
-// in its setup view (setup.js) rather than as a line above the list.
+// in Markdown, and whose `code`, when set, names a problem a client can offer to fix itself.
 import { installCommands, packageManagers } from "../package-managers.js";
 
 export class SetupProblem extends Error {
@@ -20,8 +19,8 @@ export const LINEAR_KEY_PAGE = "https://linear.app/settings/account/security";
 export const LINEAR_KEY_FILE = "~/.config/issues/linear.json";
 export const LINEAR_KEY_VARIABLE = "LINEAR_API_KEY";
 const LINEAR_KEY_FIX =
-  `Create a personal API key in Linear under **Settings → Account → Security & access** (${LINEAR_KEY_PAGE}), paste it in the Issues panel's API key field ` +
-  `and choose **Save key**, which keeps it in \`${LINEAR_KEY_FILE}\`. Or add it to that file yourself as ` +
+  `Create a personal API key in Linear under **Settings → Account → Security & access** (${LINEAR_KEY_PAGE}), ` +
+  `then save it in \`${LINEAR_KEY_FILE}\` as ` +
   '`"apiKey"`, such as `{ "apiKey": "lin_api_…" }`, or set `' +
   LINEAR_KEY_VARIABLE +
   "` in your shell profile, then check again. A key in the file takes precedence over the variable.";
