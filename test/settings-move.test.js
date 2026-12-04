@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { beforeEach, test } from "node:test";
 import { appHome } from "../cli/herdr.js";
 import { forgetLookups } from "../mod/lookups.js";
-import { pollSettings, saveTopLevelSettings, settingsPath } from "../mod/trackers/setting.js";
+import { approvalSettings, saveTopLevelSettings, settingsPath } from "../mod/trackers/setting.js";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 
 const unmovedPath = () => join(appHome(), "issues.json");
@@ -23,35 +23,35 @@ beforeEach(() => {
 
 test("reading the settings moves an issues.json found only in Herdr's folder", async (t) => {
   const repository = createRepository(temporaryFolder(t));
-  const settings = { repos: { [repository]: { tracker: "github", repo: "owner/name", pollSeconds: 45 } } };
+  const settings = { repos: { [repository]: { tracker: "beads", approval: "auto" } } };
   writeJson(unmovedPath(), settings);
 
-  assert.equal((await pollSettings({ root: repository, on: null })).pollSeconds, 45);
+  assert.equal((await approvalSettings({ root: repository, on: null })).approval, "auto");
   assert.equal(existsSync(unmovedPath()), false);
   assert.deepEqual(readJson(settingsPath()), settings);
 });
 
 test("with both files, the settings come from the new one and the old one is left alone", async (t) => {
   const repository = createRepository(temporaryFolder(t));
-  writeJson(settingsPath(), { pollSeconds: 30, repos: {} });
-  writeJson(unmovedPath(), { pollSeconds: 90, repos: {} });
+  writeJson(settingsPath(), { approval: "auto", repos: {} });
+  writeJson(unmovedPath(), { approval: "ask", repos: {} });
 
-  assert.equal((await pollSettings({ root: repository, on: null })).pollSeconds, 30);
-  assert.deepEqual(readJson(unmovedPath()), { pollSeconds: 90, repos: {} });
+  assert.equal((await approvalSettings({ root: repository, on: null })).approval, "auto");
+  assert.deepEqual(readJson(unmovedPath()), { approval: "ask", repos: {} });
 });
 
 test("saving a setting when only the old file exists keeps its other entries", async () => {
   const repos = { "~/Code/app": { tracker: "beads" } };
-  writeJson(unmovedPath(), { close: "auto", repos });
+  writeJson(unmovedPath(), { onApproval: "merge", repos });
 
-  await saveTopLevelSettings({ pollSeconds: 120 });
+  await saveTopLevelSettings({ pushAfterMerge: true });
 
-  assert.deepEqual(readJson(settingsPath()), { close: "auto", pollSeconds: 120, repos });
+  assert.deepEqual(readJson(settingsPath()), { onApproval: "merge", pushAfterMerge: true, repos });
   assert.equal(existsSync(unmovedPath()), false);
 });
 
 test("saving a setting without either file creates the new folder", async () => {
-  await saveTopLevelSettings({ pollSeconds: 120 });
+  await saveTopLevelSettings({ pushAfterMerge: true });
 
-  assert.deepEqual(readJson(settingsPath()), { pollSeconds: 120 });
+  assert.deepEqual(readJson(settingsPath()), { pushAfterMerge: true });
 });
