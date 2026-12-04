@@ -1,7 +1,7 @@
 // `issues worktree`: opens a branch in a worktree of the repository holding a folder and returns its path and whether
-// it was created. The worktree is the branch's existing one, else a new checkout at
-// ~/.herdr/worktrees/<repository>/<branch>, where the Herdr app makes its own, and where the repository's
-// worktreeSetup command then runs. Progress goes to stderr, leaving stdout for the result main.js prints. Given an issue rather than a branch, `issues worktree` first marks it
+// it was created. The worktree is the branch's existing one, wherever it is, else a new checkout at
+// <worktreeFolder>/<repository>/<branch> (mod/trackers/setting.js), where the repository's worktreeSetup command then
+// runs. Progress goes to stderr, leaving stdout for the result main.js prints. Given an issue rather than a branch, `issues worktree` first marks it
 // in progress when it's in triage, backlog or todo (main.js). Opening a space on the worktree is the panel's job
 // (mod/issue-space.js).
 import { spawn } from "node:child_process";
@@ -9,7 +9,7 @@ import { access, rename, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { exec, home } from "./herdr.js";
 import { worktreeFor } from "../mod/worktree.js";
-import { trackerSetting } from "../mod/trackers/setting.js";
+import { trackerSetting, worktreeFolder } from "../mod/trackers/setting.js";
 
 const GIT_TIMEOUT_MS = 10 * 60 * 1000;
 const RECENT_FETCH_MS = 60 * 1000;
@@ -123,7 +123,8 @@ async function checkoutFolder({ branch, isNew, main, common }) {
     progress(`reusing ${existing.path}`);
     return { path: existing.path, created: false };
   }
-  const path = join(home(), ".herdr/worktrees", basename(main), branchFolderName(branch));
+  const folder = await worktreeFolder({ root: main, on: null });
+  const path = join(folder, basename(main), branchFolderName(branch));
   await createWorktree({ branch, isNew, main, common, path });
   return { path, created: true };
 }
