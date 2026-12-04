@@ -135,6 +135,7 @@ The folder `issues worktree` puts new worktrees under, each at `<worktreeFolder>
 
 ```sh
 npm ci
+npm run setup-hooks
 npm run check
 ```
 

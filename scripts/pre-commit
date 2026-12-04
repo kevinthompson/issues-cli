@@ -1,5 +1,5 @@
 #!/bin/bash
-# Git's pre-commit hook, installed by simple-git-hooks through `npm install`'s prepare script.
+# Git's pre-commit hook, installed by simple-git-hooks through `npm run setup-hooks`.
 #
 # Runs lint-staged, which formats, lints and type-checks what the commit stages (see lint-staged.config.js).
 # A new worktree starts without node_modules/, so it installs the locked dependencies first.

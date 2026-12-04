@@ -18,7 +18,7 @@ Clients pin a version with a GitHub tag, `github:kevinthompson/issues-cli#vX.Y.Z
 
 ## Checks before committing
 
-- A commit runs `scripts/pre-commit`, which `npm install` installs as the git hook through simple-git-hooks. It runs lint-staged (`lint-staged.config.js`) on the staged files: ESLint and Prettier on JavaScript, Prettier on JSON and Markdown, the type check once when any `core/` JavaScript is staged, and `scripts/check-shell` (`bash -n`, plus `shellcheck` when installed) on the shell scripts. A failing check refuses the commit. A new worktree starts without `node_modules/`, so the hook runs `npm ci` first.
+- A commit runs `scripts/pre-commit`, which `npm run setup-hooks` installs as the git hook through simple-git-hooks, once per clone. The package has no `prepare` script: npm links a global install from git to a temporary clone it then deletes when the package has one. It runs lint-staged (`lint-staged.config.js`) on the staged files: ESLint and Prettier on JavaScript, Prettier on JSON and Markdown, the type check once when any `core/` JavaScript is staged, and `scripts/check-shell` (`bash -n`, plus `shellcheck` when installed) on the shell scripts. A failing check refuses the commit. A new worktree starts without `node_modules/`, so the hook runs `npm ci` first.
 - `npm run check` runs the format check, lint, type check, tests and shell checks over the whole repository.
 - `bin/issues --help` runs the CLI from the checkout.
 
