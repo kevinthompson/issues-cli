@@ -10,6 +10,7 @@ import {
   pollSettings,
   updateSettings,
   worktreeCommandTemplate,
+  worktreeFolder,
 } from "../mod/trackers/setting.js";
 import { linearClient } from "../mod/trackers/linear.js";
 import { checkGitHubLogin } from "../mod/trackers/github.js";
@@ -38,8 +39,8 @@ Commands:
                            and body; --json: the whole issue, with the bodyHash edit needs. Comments aren't included
   branch <id> [--json]     Print the branch an issue is worked on; refuse an issue an unfinished issue blocks
   setting <key>            Print one of the repository's settings, with its default applied: approval, onApproval,
-                           waitForChecks, pushAfterMerge, close, name, pollSeconds, updateCheckHours or
-                           worktreeCommand
+                           waitForChecks, pushAfterMerge, close, name, pollSeconds, updateCheckHours,
+                           worktreeCommand or worktreeFolder
   auth <tracker>           Check the credentials a tracker needs are present: linear (an API key), github (gh logged in)
                            or beads (bd installed and a database in the main checkout); print the fix when they aren't
   auth beads --init        Make the main checkout's Beads database when it has none, as the panel's setup view does,
@@ -71,7 +72,8 @@ Commands:
                            skip the merged-or-pull-request check but still refuse uncommitted work; --checks-recorded: failing
                            checks are recorded in an issue comment as not caused by the branch
   worktree <id> [--json]   Create or reuse the worktree on the issue's branch and print \`cd <path>\`; --json: print
-                           { path, created } instead. An issue in triage, backlog or todo is first marked in
+                           { path, created } instead. A new worktree goes under the worktreeFolder setting and runs
+                           the worktreeSetup command. An issue in triage, backlog or todo is first marked in
                            progress, as start does; a refused start only warns. Progress goes to stderr
   worktree --branch <branch> [--new] [--json]
                            Create or reuse a branch's worktree; --new: it can't be on origin yet, so don't fetch
@@ -198,6 +200,7 @@ const SETTINGS = {
   pollSeconds: pollSettings,
   updateCheckHours: updateSettings,
   worktreeCommand: async (project) => ({ worktreeCommand: (await worktreeCommandTemplate(project)) ?? "" }),
+  worktreeFolder: async (project) => ({ worktreeFolder: await worktreeFolder(project) }),
 };
 
 async function setting([key]) {

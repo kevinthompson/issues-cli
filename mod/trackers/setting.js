@@ -28,7 +28,9 @@
 // its other values false. Saving any of approval, onApproval and waitForChecks removes merge and complete there;
 // approvalSettings resolves them all.
 // worktreeSetup is a shell command `issues
-// worktree` runs in each new checkout (cli/worktree.js). worktreeCommand, optional at the top level and in any
+// worktree` runs in each new checkout (cli/worktree.js). worktreeFolder, optional at the top level and in any entry,
+// an entry's winning, is the folder `issues worktree` puts new checkouts under, ~ for the home folder;
+// worktreeFolder resolves it, ~/.local/share/issues/worktrees without either. worktreeCommand, optional at the top level and in any
 // entry, an entry's winning, is an interactive shell command that a new issue space opens running in its tab
 // (worktree-command.js), where <issueId> is the issue's ID; without it, the space opens a plain shell.
 // worktreeCommandTemplate resolves it. close is what a finished /issues:work session does about
@@ -69,6 +71,7 @@ import { badApprovalSetting, badSetting, settingsUnreadable } from "./problems.j
  * @property {boolean} [pushAfterMerge]
  * @property {string} [close]
  * @property {string} [worktreeSetup]
+ * @property {string} [worktreeFolder]
  * @property {number} [pollSeconds]
  * @property {string} [name]
  * @property {string} [merge]
@@ -86,6 +89,7 @@ import { badApprovalSetting, badSetting, settingsUnreadable } from "./problems.j
  * @property {string} [close]
  * @property {string} [spaceName]
  * @property {string} [worktreeCommand]
+ * @property {string} [worktreeFolder]
  * @property {string} [merge]
  * @property {string} [complete]
  * @property {Record<string, Setting>} [repos]
@@ -117,6 +121,7 @@ export const closeChoice = (close) => (close === RETIRED_CLOSE ? "ask" : (close 
 export const DEFAULT_POLL_SECONDS = 60;
 const MIN_POLL_SECONDS = 10;
 export const DEFAULT_UPDATE_CHECK_HOURS = 6;
+export const DEFAULT_WORKTREE_FOLDER = "~/.local/share/issues/worktrees";
 const MIN_UPDATE_CHECK_HOURS = 1;
 /**
  * @param {string} path
@@ -241,6 +246,8 @@ function checkSharedSettings(settings, where) {
     throw badSetting(`${where} has a spaceName that isn't text`);
   if (settings?.worktreeCommand != null && typeof settings.worktreeCommand !== "string")
     throw badSetting(`${where} has a worktreeCommand that isn't text`);
+  if (settings?.worktreeFolder != null && typeof settings.worktreeFolder !== "string")
+    throw badSetting(`${where} has a worktreeFolder that isn't text`);
   checkChoice(closeChoice(settings?.close), "close", CLOSES, where);
   checkApproval(settings ?? {}, where);
 }
@@ -425,6 +432,17 @@ export async function worktreeCommandTemplate(project) {
   const setting = await trackerSetting(project),
     settings = await topLevelSettings();
   return setting?.worktreeCommand?.trim() || settings.worktreeCommand?.trim() || null;
+}
+
+// The folder `issues worktree` puts new worktrees under (cli/worktree.js), with ~ expanded: the entry's
+// worktreeFolder, else the top level's, else ~/.local/share/issues/worktrees.
+/**
+ * @param {Project} project
+ */
+export async function worktreeFolder(project) {
+  const setting = await trackerSetting(project),
+    settings = await topLevelSettings();
+  return expandHome(setting?.worktreeFolder?.trim() || settings.worktreeFolder?.trim() || DEFAULT_WORKTREE_FOLDER);
 }
 
 // The repository's name without its owner: the GitHub repository's for GitHub, else the main checkout's folder's.
