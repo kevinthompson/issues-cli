@@ -1,5 +1,5 @@
-// Changes an issue through its tracker for `issues status`, `issues start`, `issues edit`, `issues check` and
-// `issues label`, or creates one for `issues create`, then announces the change, so a change made from a Claude session shows at once without the hook that
+// Changes an issue through its tracker for `issues status`, `issues start`, `issues edit`, `issues check`,
+// `issues label` and `issues comment`, or creates one for `issues create`, then announces the change, so a change made from a Claude session shows at once without the hook that
 // watches gh, bd and Linear's MCP calls. Each throws a ChangeRefusal, having changed nothing, for a read-only tracker,
 // an unknown issue, a status the tracker can't set, a body that changed since its caller read it or an unchecked item
 // number the body doesn't have; the tracker itself refuses an unknown label.
@@ -76,6 +76,8 @@ export async function checkIssueItems(tracker, id, { keepUnchecked = [] } = {}) 
 
 export const changeIssueLabels = (tracker, id, { addLabels, removeLabels }) =>
   changeIssue(tracker, id, (issue) => tracker.update(issue, { addLabels, removeLabels }));
+
+export const commentOnIssue = (tracker, id, body) => changeIssue(tracker, id, (issue) => tracker.comment(issue, body));
 
 export async function createIssue(tracker, fields) {
   if (!tracker.writable) throw new ChangeRefusal(`${tracker.name} issues can't be created here`);

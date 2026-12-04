@@ -129,8 +129,11 @@ async function hasReviewStatus(bd) {
 
 // Runs `bd` in the main checkout `root`, resolving with its parsed JSON output.
 /** @param {string} root */
+// --json goes before a `--`, after which bd reads every argument as text, even one starting with a dash.
 const bdIn = (root) => async (/** @type {string[]} */ args) => {
-  const result = await exec("bd", [...args, "--json"], { cwd: root }).catch(noResult);
+  const textStart = args.includes("--") ? args.indexOf("--") : args.length;
+  const withJson = [...args.slice(0, textStart), "--json", ...args.slice(textStart)];
+  const result = await exec("bd", withJson, { cwd: root }).catch(noResult);
   if (!result || result.code === 127) throw await bdMissing();
   if (result.code !== 0) throw bdFailed(result.stderr.trim().split("\n").pop() || `bd ${args[0]} failed`);
   return JSON.parse(result.stdout || "null");
@@ -303,5 +306,8 @@ export async function beadsTracker({ root: projectRoot, on }) {
       await bd(["update", issue.id, "--status", "in_progress"]);
     },
     create,
+    async comment(issue, body) {
+      await bd(["comments", "add", issue.id, "--", body]);
+    },
   };
 }

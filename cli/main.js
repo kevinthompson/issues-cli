@@ -18,6 +18,7 @@ import {
   ChangeRefusal,
   changeIssueLabels,
   checkIssueItems,
+  commentOnIssue,
   createIssue,
   editIssueBody,
   MissingItemRefusal,
@@ -127,6 +128,9 @@ Commands:
                            the tracker has no label by, except in Beads, which takes any; --assign-me: assign it to
                            the person, in Linear and GitHub; --blocked-by: record an issue as blocking it, refusing,
                            creating nothing, an ID the tracker can't find
+  comment <id> --body-file <file>
+                           Post the file's Markdown, or standard input's when <file> is -, as a comment on the issue
+                           and announce the change; refuse, posting nothing, an empty body or an unknown issue
 
 Options:
   -h, --help               Print this help`;
@@ -662,6 +666,27 @@ async function create(args) {
   console.log(json ? JSON.stringify(created) : created.id);
 }
 
+function commentOptions(args) {
+  const options = { id: null, bodyFile: null };
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === "--body-file") {
+      if (index + 1 >= args.length) throw new UsageError("comment: --body-file needs a value");
+      options.bodyFile = args[++index];
+    } else if (arg.startsWith("-") || options.id) throw new UsageError(`comment: unexpected ${arg}`);
+    else options.id = arg;
+  }
+  if (!options.id || !options.bodyFile) throw new UsageError("comment needs an issue ID and --body-file <file>");
+  return options;
+}
+
+async function comment(args) {
+  const { id, bodyFile } = commentOptions(args);
+  const body = await readBody(bodyFile);
+  const issue = await refusingChanges(async () => commentOnIssue(await currentTracker(), id, body));
+  console.log(`Commented on ${issue.id}`);
+}
+
 const COMMANDS = {
   tracker,
   show,
@@ -685,6 +710,7 @@ const COMMANDS = {
   check,
   label,
   create,
+  comment,
 };
 
 const HELP_FLAGS = ["-h", "--help"];
