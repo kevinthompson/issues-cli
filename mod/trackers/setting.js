@@ -1,24 +1,16 @@
 // Each repository's choice of tracker, in ~/.config/issues/issues.json, which /issues:config writes. Repositories
 // are keyed by their main checkout's path, ~ for the home folder, so worktrees share their repository's choice:
-// { "pollSeconds": 120,                                             how often every panel polls its tracker
-//   "updateCheckHours": 6,                                          how often the panel checks for its own update
-//   "approval": "auto", "close": "auto",                            what every repository without its own uses
+// { "approval": "auto",                                             what every repository without its own uses
 //   "repos": {
 //     "~/Code/web":      { "tracker": "linear", "team": "WEB",      a Linear team, with saved views as extra lists
 //                          "views": { "<name>": "https://linear.app/…/view/…" } },
 //     "~/Code/app":      { "tracker": "github", "repo": "owner/name",   its GitHub issues; repo defaults to origin's
-//                          "spaceName": "<repo><issueId>",            names issue spaces (space-name.js), here app#41
-//                          "onApproval": "pull-request", "waitForChecks": true, "close": "auto",
-//                          "worktreeSetup": "npm install", "pollSeconds": 30 },
+//                          "onApproval": "pull-request", "waitForChecks": true,
+//                          "worktreeSetup": "npm install" },
 //     "~/Code/notes":    { "tracker": "beads" } } }                   the Beads database in its .beads folder
-// pollSeconds, at the top level and in any entry, is how often the panel asks the tracker for its list, a whole number
-// of seconds of at least 10; an entry's overrides the top level's, and pollSettings resolves it, 60 without either.
-// updateCheckHours, at the top level only, is how often the panel fetches its own checkout's origin to offer an
-// update (update.js), a whole number of hours of at least 1; updateSettings resolves it, 6 without it.
-// spaceName, approval, onApproval, waitForChecks, pushAfterMerge and close are optional at the top level and in
-// any entry, an entry's winning, and are checked the same way in either; worktreeSetup is optional in any entry. In
-// spaceName, <issueId> is the issue's ID and <repo> the repository's name without its owner; without it, an issue's
-// space is named after its ID. approval is whether a session asks the person to approve its work, ask or auto, ask
+// approval, onApproval, waitForChecks and pushAfterMerge are optional at the top level and in any entry, an entry's
+// winning, and are checked the same way in either; worktreeSetup is optional in any entry. approval is whether a
+// session asks the person to approve its work, ask or auto, ask
 // without it; onApproval is how the branch then reaches main, merge (locally) or pull-request, a pull request
 // without it when origin is on GitHub, else merge; waitForChecks, true or false, false without it, is whether a
 // session with a pull request stays until its checks pass; pushAfterMerge, true or false, false without it, is
@@ -30,26 +22,16 @@
 // worktreeSetup is a shell command `issues
 // worktree` runs in each new checkout (cli/worktree.js). worktreeFolder, optional at the top level and in any entry,
 // an entry's winning, is the folder `issues worktree` puts new checkouts under, ~ for the home folder;
-// worktreeFolder resolves it, ~/.local/share/issues/worktrees without either. worktreeCommand, optional at the top level and in any
-// entry, an entry's winning, is an interactive shell command that a new issue space opens running in its tab
-// (worktree-command.js), where <issueId> is the issue's ID; without it, the space opens a plain shell.
-// worktreeCommandTemplate resolves it. close is what a finished /issues:work session does about
-// its worktree: ask asks whether to close it now, mentioning cmd+shift+w, and auto closes it, both with `issues
-// close`, and off leaves it open. The panel follows it too, closing a finished issue space or offering Close in its
-// issue view (finished-spaces.js); closeSettings resolves it, ask without it. The retired manual, which only told the person to press
-// cmd+shift+w, still loads and reads as ask, but isn't saved.
-// name, also optional in any entry, names the space the panel (issue-space.js) and the worktree dialog open on the main
-// checkout, which the sidebar nests worktree spaces under; nameSettings resolves it, the repository's name without
-// its owner without it or when it's blank.
+// worktreeFolder resolves it, ~/.local/share/issues/worktrees without either.
 // Keys it doesn't know, such as the retired workModel, workEffort and workPrompt, are ignored and kept when an entry
-// is saved.
+// is saved. That includes the settings only the panel uses, such as close, pollSeconds and spaceName, which live in
+// the panel's own file (panel-settings.js); the panel moves any it finds here with heldSettings and removeSettings.
 // The file holds no secrets, so it can be shared between machines; Linear's API key stays in linear.json.
 // An earlier version kept the file in ~/.config/herdr-app, and the first read that finds it only there moves it.
 // Without an entry, a repository uses Linear. Only this computer's repositories have entries. The panel's setup
 // view (setup.js) writes an entry too, with saveSetupChoices, and its settings view (settings.js) changes an entry's
-// tracker with saveTrackerChoice, its approval settings and pushAfterMerge with saveApprovalSettings, its close with saveCloseSetting, its
-// name with saveNameSetting, and its pollSeconds, spaceName, worktreeSetup and worktreeCommand with
-// saveRepositorySettings; it changes the top level with saveTopLevelSettings.
+// tracker with saveTrackerChoice, its approval settings and pushAfterMerge with saveApprovalSettings, and its
+// worktreeSetup with saveRepositorySettings; it changes the top level with saveTopLevelSettings.
 import { appHome, exec, home, readTextFile, writeTextFile } from "herdr";
 import { configFolder } from "../config-folder.js";
 import { mainCheckout } from "../location.js";
@@ -63,32 +45,22 @@ import { badApprovalSetting, badSetting, settingsUnreadable } from "./problems.j
  * @property {string} [team]
  * @property {Record<string, string>} [views]
  * @property {string} [repo]
- * @property {string} [spaceName]
- * @property {string} [worktreeCommand]
  * @property {string} [approval]
  * @property {string} [onApproval]
  * @property {boolean} [waitForChecks]
  * @property {boolean} [pushAfterMerge]
- * @property {string} [close]
  * @property {string} [worktreeSetup]
  * @property {string} [worktreeFolder]
- * @property {number} [pollSeconds]
- * @property {string} [name]
  * @property {string} [merge]
  * @property {string} [complete]
  */
 
 /**
  * @typedef {object} Settings
- * @property {number} [pollSeconds]
- * @property {number} [updateCheckHours]
  * @property {string} [approval]
  * @property {string} [onApproval]
  * @property {boolean} [waitForChecks]
  * @property {boolean} [pushAfterMerge]
- * @property {string} [close]
- * @property {string} [spaceName]
- * @property {string} [worktreeCommand]
  * @property {string} [worktreeFolder]
  * @property {string} [merge]
  * @property {string} [complete]
@@ -96,7 +68,7 @@ import { badApprovalSetting, badSetting, settingsUnreadable } from "./problems.j
  */
 
 /**
- * @typedef {{ pollSeconds?: number | string | null, spaceName?: string | null, worktreeSetup?: string | null, worktreeCommand?: string | null }} RepositoryChanges
+ * @typedef {{ worktreeSetup?: string | null }} RepositoryChanges
  * @import { Project } from "./index.js"
  */
 
@@ -110,27 +82,15 @@ export const DEFAULT_WAIT_FOR_CHECKS = false;
 export const DEFAULT_PUSH_AFTER_MERGE = false;
 const RETIRED_MERGES = ["auto", "review", "pull-request"];
 const RETIRED_COMPLETES = ["merged", "pull-request-open", "pull-request-passing"];
-export const CLOSES = ["ask", "auto", "off"];
-export const DEFAULT_CLOSE = "ask";
-const RETIRED_CLOSE = "manual";
-/**
- * @param {string | null | undefined} close
- * @returns {string | null}
- */
-export const closeChoice = (close) => (close === RETIRED_CLOSE ? "ask" : (close ?? null));
-export const DEFAULT_POLL_SECONDS = 60;
-const MIN_POLL_SECONDS = 10;
-export const DEFAULT_UPDATE_CHECK_HOURS = 6;
 export const DEFAULT_WORKTREE_FOLDER = "~/.local/share/issues/worktrees";
-const MIN_UPDATE_CHECK_HOURS = 1;
 /**
  * @param {string} path
  */
-const expandHome = (path) => (path.startsWith("~/") ? `${home()}${path.slice(1)}` : path);
+export const expandHome = (path) => (path.startsWith("~/") ? `${home()}${path.slice(1)}` : path);
 /**
  * @param {string} path
  */
-const abbreviateHome = (path) => (path.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path);
+export const abbreviateHome = (path) => (path.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path);
 
 /**
  * @param {string} text
@@ -184,36 +144,6 @@ const readSettings = () =>
   });
 
 /**
- * @param {unknown} value
- * @param {string} where
- */
-function checkPollSeconds(value, where) {
-  if (value == null || (typeof value === "number" && Number.isInteger(value) && value >= MIN_POLL_SECONDS)) return;
-  throw badSetting(`${where} needs a pollSeconds that's a whole number of seconds, ${MIN_POLL_SECONDS} or more`);
-}
-
-/**
- * @param {unknown} value
- */
-function checkUpdateCheckHours(value) {
-  if (value == null || (typeof value === "number" && Number.isInteger(value) && value >= MIN_UPDATE_CHECK_HOURS))
-    return;
-  throw badSetting(
-    `issues.json needs an updateCheckHours that's a whole number of hours, ${MIN_UPDATE_CHECK_HOURS} or more`,
-  );
-}
-
-/**
- * @param {string | null | undefined} value
- * @param {string} name
- * @param {string[]} choices
- * @param {string} where
- */
-function checkChoice(value, name, choices, where) {
-  if (value != null && !choices.includes(value)) throw badSetting(`${where} needs a ${name} of ${choices.join(", ")}`);
-}
-
-/**
  * @param {Setting | Settings} settings
  * @param {string} where
  */
@@ -241,24 +171,15 @@ function checkApproval(
  * @param {string} where
  */
 function checkSharedSettings(settings, where) {
-  checkPollSeconds(settings?.pollSeconds, where);
-  if (settings?.spaceName != null && typeof settings.spaceName !== "string")
-    throw badSetting(`${where} has a spaceName that isn't text`);
-  if (settings?.worktreeCommand != null && typeof settings.worktreeCommand !== "string")
-    throw badSetting(`${where} has a worktreeCommand that isn't text`);
   if (settings?.worktreeFolder != null && typeof settings.worktreeFolder !== "string")
     throw badSetting(`${where} has a worktreeFolder that isn't text`);
-  checkChoice(closeChoice(settings?.close), "close", CLOSES, where);
   checkApproval(settings ?? {}, where);
 }
 
 /**
  * @param {Settings | null} settings
  */
-function checkTopLevel(settings) {
-  checkSharedSettings(settings, "issues.json");
-  checkUpdateCheckHours(settings?.updateCheckHours);
-}
+const checkTopLevel = (settings) => checkSharedSettings(settings, "issues.json");
 
 /**
  * @returns {Promise<Settings | null>}
@@ -291,27 +212,7 @@ export async function trackerSetting({ root, on }) {
   checkSharedSettings(setting, `issues.json's ${key}`);
   if (setting.worktreeSetup != null && typeof setting.worktreeSetup !== "string")
     throw badSetting(`issues.json's ${key} has a worktreeSetup that isn't text`);
-  if (setting.name != null && typeof setting.name !== "string")
-    throw badSetting(`issues.json's ${key} has a name that isn't text`);
   return setting;
-}
-
-// How often the panel asks the repository's tracker for its list: its entry's pollSeconds, else the top level's,
-// else 60.
-/**
- * @param {Project} project
- */
-export async function pollSettings(project) {
-  const setting = await trackerSetting(project),
-    settings = await readCheckedSettings();
-  return { pollSeconds: setting?.pollSeconds ?? settings?.pollSeconds ?? DEFAULT_POLL_SECONDS };
-}
-
-// How often the panel checks for its own update: the top level's updateCheckHours, else 6. It takes a project,
-// as the other settings do, but no repository's entry changes it.
-export async function updateSettings() {
-  const settings = await readCheckedSettings();
-  return { updateCheckHours: settings?.updateCheckHours ?? DEFAULT_UPDATE_CHECK_HOURS };
 }
 
 /**
@@ -382,22 +283,12 @@ export async function resolveApprovalSettings(main, setting, topLevel = null) {
  */
 const defaultOnApproval = async (main) => ((await hasGitHubOrigin(main)) ? "pull-request" : "merge");
 
-// What a finished issue session does about its worktree: the entry's close, else the top level's, else ask.
-/**
- * @param {Project} project
- */
-export async function closeSettings(project) {
-  const setting = await trackerSetting(project),
-    settings = await topLevelSettings();
-  return { close: closeChoice(setting?.close) ?? closeChoice(settings.close) ?? DEFAULT_CLOSE };
-}
-
 export const APPROVAL_KEYS = ["approval", "onApproval", "waitForChecks"];
 const RETIRED_APPROVAL_KEYS = ["merge", "complete"];
 // The approval settings and pushAfterMerge, which setup and the settings view ask about together.
 export const APPROVAL_QUESTION_KEYS = [...APPROVAL_KEYS, "pushAfterMerge"];
 
-// Where the repository's approval, onApproval, waitForChecks, pushAfterMerge and close come from: { entry, topLevel,
+// Where the repository's approval, onApproval, waitForChecks and pushAfterMerge come from: { entry, topLevel,
 // defaultOnApproval }, the entry's and the top level's own values (ownApproval), null where unset, and the
 // onApproval that applies without either.
 /**
@@ -406,32 +297,12 @@ export const APPROVAL_QUESTION_KEYS = [...APPROVAL_KEYS, "pushAfterMerge"];
 export async function approvalSources(project) {
   const setting = await trackerSetting(project),
     settings = await topLevelSettings();
-  /** @param {Setting | Settings | null} source */
-  const own = (source) => ({ ...ownApproval(source), close: closeChoice(source?.close) });
   const main = await mainCheckout(project.root, project.on);
-  return { entry: own(setting), topLevel: own(settings), defaultOnApproval: await defaultOnApproval(main) };
-}
-
-// The template that names the repository's issue spaces (space-name.js): the entry's spaceName, else the top
-// level's, null without either or when it's blank.
-/**
- * @param {Project} project
- */
-export async function spaceNameTemplate(project) {
-  const setting = await trackerSetting(project),
-    settings = await topLevelSettings();
-  return setting?.spaceName?.trim() || settings.spaceName?.trim() || null;
-}
-
-// The command a new issue space runs (worktree-command.js): the entry's worktreeCommand, else the top level's, null
-// without either or when it's blank.
-/**
- * @param {Project} project
- */
-export async function worktreeCommandTemplate(project) {
-  const setting = await trackerSetting(project),
-    settings = await topLevelSettings();
-  return setting?.worktreeCommand?.trim() || settings.worktreeCommand?.trim() || null;
+  return {
+    entry: ownApproval(setting),
+    topLevel: ownApproval(settings),
+    defaultOnApproval: await defaultOnApproval(main),
+  };
 }
 
 // The folder `issues worktree` puts new worktrees under (cli/worktree.js), with ~ expanded: the entry's
@@ -453,27 +324,6 @@ export async function worktreeFolder(project) {
 export async function repositoryName(main, setting) {
   if (setting?.tracker === "github") return (await githubRepository(main, setting)).split("/").pop();
   return main.split("/").pop();
-}
-
-// What the space on the repository's main checkout is named: { name, entry, defaultName }, where entry is the
-// entry's own name, null when unset or blank, and defaultName the repository's name, which applies without it.
-/**
- * @param {Project} project
- */
-export async function nameSettings(project) {
-  return resolveNameSettings(await mainCheckout(project.root, project.on), await trackerSetting(project));
-}
-
-// nameSettings for the repository whose main checkout is `main`, from `setting`, its entry or null. A GitHub
-// repository whose name can't be read, such as one without origin, falls back on the main checkout's folder's.
-/**
- * @param {string} main
- * @param {Setting | null} setting
- */
-export async function resolveNameSettings(main, setting) {
-  const entry = setting?.name?.trim() || null;
-  const defaultName = await repositoryName(main, setting).catch(() => repositoryName(main, null));
-  return { name: entry ?? defaultName, entry, defaultName };
 }
 
 const SETUP_KEYS = ["tracker", "team", "repo", ...APPROVAL_QUESTION_KEYS, ...RETIRED_APPROVAL_KEYS];
@@ -565,100 +415,15 @@ export async function saveApprovalSettings(
   });
 }
 
-// Sets what a finished session of the repository whose main checkout is `main` does about its worktree, where null
-// removes it so the global value or its default applies. It changes only close in the repository's existing entry,
-// and writes nothing for a value trackerSetting would refuse or a repository without an entry.
-/**
- * @param {string} main
- * @param {string | null} close
- */
-export async function saveCloseSetting(main, close) {
-  if (close != null && !CLOSES.includes(close)) throw badSetting(`close must be one of ${CLOSES.join(", ")}`);
-  await changeEntry(main, (entry) => {
-    if (!entry) throw badSetting("This repository has no entry in issues.json, so choose its tracker first");
-    return withValues(entry, { close });
-  });
-}
+export const REPOSITORY_KEYS = ["worktreeSetup"];
 
-// Sets the name of the space on the main checkout `main`. A blank or null name removes the key, so the
-// repository's name applies. It changes only name in the repository's existing entry, and writes nothing for a
-// repository without an entry.
-/**
- * @param {string} main
- * @param {string | null | undefined} name
- */
-export async function saveNameSetting(main, name) {
-  const trimmed = name?.trim() || null;
-  await changeEntry(main, (entry) => {
-    if (!entry) throw badSetting("This repository has no entry in issues.json, so choose its tracker first");
-    const changed = { ...entry, name: trimmed };
-    if (!trimmed) delete changed.name;
-    return changed;
-  });
-}
-
-export const REPOSITORY_KEYS = ["pollSeconds", "spaceName", "worktreeSetup", "worktreeCommand"];
-
-// The entry's own pollSeconds, spaceName, worktreeSetup and worktreeCommand, null where unset or blank, and
-// topLevelPollSeconds, topLevelSpaceName and topLevelWorktreeCommand, the top level's, which apply without the
-// entry's, null where unset or blank.
+// The entry's own worktreeSetup, null where unset or blank.
 /**
  * @param {Project} project
  */
 export async function repositorySettings(project) {
-  const setting = await trackerSetting(project),
-    settings = await readCheckedSettings();
-  return {
-    pollSeconds: setting?.pollSeconds ?? null,
-    spaceName: setting?.spaceName?.trim() || null,
-    worktreeSetup: setting?.worktreeSetup?.trim() || null,
-    worktreeCommand: setting?.worktreeCommand?.trim() || null,
-    topLevelPollSeconds: settings?.pollSeconds ?? null,
-    topLevelSpaceName: settings?.spaceName?.trim() || null,
-    topLevelWorktreeCommand: settings?.worktreeCommand?.trim() || null,
-  };
-}
-
-// A whole number typed as `text`, of at least `minimum`: null when it's blank, else the number. It throws
-// `problem` for anything else.
-/**
- * @param {string} text
- * @param {number} minimum
- * @param {string} problem
- * @returns {number | null}
- */
-function parseWholeNumber(text, minimum, problem) {
-  const trimmed = text.trim();
-  if (!trimmed) return null;
-  const number = /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
-  if (!(number >= minimum)) throw badSetting(problem);
-  return number;
-}
-
-// The pollSeconds typed as `text`: null when it's blank, else the number. It throws for anything trackerSetting
-// would refuse.
-/**
- * @param {string} text
- */
-export function parsePollSeconds(text) {
-  return parseWholeNumber(
-    text,
-    MIN_POLL_SECONDS,
-    `The poll interval must be a whole number of seconds, ${MIN_POLL_SECONDS} or more`,
-  );
-}
-
-// The updateCheckHours typed as `text`: null when it's blank, else the number. It throws for anything the top
-// level would refuse.
-/**
- * @param {string} text
- */
-export function parseUpdateCheckHours(text) {
-  return parseWholeNumber(
-    text,
-    MIN_UPDATE_CHECK_HOURS,
-    `The update check interval must be a whole number of hours, ${MIN_UPDATE_CHECK_HOURS} or more`,
-  );
+  const setting = await trackerSetting(project);
+  return { worktreeSetup: setting?.worktreeSetup?.trim() || null };
 }
 
 /**
@@ -666,17 +431,14 @@ export function parseUpdateCheckHours(text) {
  */
 function checkRepositoryChanges(changes) {
   for (const [key, value] of Object.entries(changes)) {
-    if (!REPOSITORY_KEYS.includes(key)) throw badSetting(`${key} isn't a poll, space name or worktree setting`);
-    if (value == null) continue;
-    if (key === "pollSeconds") checkPollSeconds(value, "This repository");
-    else if (typeof value !== "string") throw badSetting(`${key} must be text`);
+    if (!REPOSITORY_KEYS.includes(key)) throw badSetting(`${key} isn't a worktree setup setting`);
+    if (value != null && typeof value !== "string") throw badSetting(`${key} must be text`);
   }
 }
 
-// Sets the settings in `changes`, { pollSeconds, spaceName, worktreeSetup, worktreeCommand } or any of them, in the existing entry of
-// the repository whose main checkout is `main`. A null or blank value removes the key, so the top level's
-// pollSeconds or the default applies. It changes no other key, and writes nothing for a value trackerSetting
-// would refuse or a repository without an entry.
+// Sets the settings in `changes`, { worktreeSetup }, in the existing entry of the repository whose main checkout is
+// `main`. A null or blank value removes the key. It changes no other key, and writes nothing for a value
+// trackerSetting would refuse or a repository without an entry.
 /**
  * @param {string} main
  * @param {RepositoryChanges} changes
@@ -697,14 +459,7 @@ export async function saveRepositorySettings(main, changes) {
   });
 }
 
-export const TOP_LEVEL_KEYS = [
-  ...APPROVAL_QUESTION_KEYS,
-  "close",
-  "spaceName",
-  "worktreeCommand",
-  "pollSeconds",
-  "updateCheckHours",
-];
+export const TOP_LEVEL_KEYS = APPROVAL_QUESTION_KEYS;
 
 // Sets the settings in `changes`, any of TOP_LEVEL_KEYS, at the top level of issues.json, creating the file if
 // needed. Text is trimmed, and a null or blank value removes the key, so each repository's own value or the
@@ -717,8 +472,6 @@ export const TOP_LEVEL_KEYS = [
 export async function saveTopLevelSettings(changes) {
   const unknown = Object.keys(changes).find((key) => !TOP_LEVEL_KEYS.includes(key));
   if (unknown) throw badSetting(`${unknown} isn't a setting for every repository`);
-  if (changes.close != null && !CLOSES.includes(/** @type {string} */ (changes.close)))
-    throw badSetting(`close must be one of ${CLOSES.join(", ")}`);
   /** @type {[string, string | number | boolean | null][]} */
   const cleaned = Object.entries(changes).map(([key, value]) => [
     key,
@@ -737,4 +490,51 @@ export async function saveTopLevelSettings(changes) {
   const text = `${JSON.stringify({ ...settings, ...(repos !== undefined && { repos }) }, null, 2)}\n`;
   await writeSettingsText(text, previous);
   forgetLookups();
+}
+
+/**
+ * @param {Record<string, unknown> | undefined} source
+ * @param {(key: string) => boolean} keep
+ */
+const keysWhere = (source, keep) => Object.fromEntries(Object.entries(source ?? {}).filter(([key]) => keep(key)));
+
+// The keys among `topLevelKeys` that issues.json's top level sets and among `entryKeys` that each entry sets, as
+// { topLevel, repos }, where repos holds only the entries that set one; null when it sets none. The panel moves
+// these to its own file (panel-settings.js).
+/**
+ * @param {string[]} topLevelKeys
+ * @param {string[]} entryKeys
+ * @returns {Promise<{ topLevel: Record<string, unknown>, repos: Record<string, Record<string, unknown>> } | null>}
+ */
+export async function heldSettings(topLevelKeys, entryKeys) {
+  const text = await readSettingsText();
+  if (text === null) return null;
+  const settings = parseSettings(text);
+  const topLevel = keysWhere(settings, (key) => topLevelKeys.includes(key));
+  const repos = Object.fromEntries(
+    Object.entries(settings.repos ?? {})
+      .map(([path, entry]) => [path, keysWhere(entry, (key) => entryKeys.includes(key))])
+      .filter(([, held]) => Object.keys(held).length > 0),
+  );
+  return Object.keys(topLevel).length > 0 || Object.keys(repos).length > 0 ? { topLevel, repos } : null;
+}
+
+// Removes `topLevelKeys` from issues.json's top level and `entryKeys` from every entry, keeping everything else.
+/**
+ * @param {string[]} topLevelKeys
+ * @param {string[]} entryKeys
+ */
+export async function removeSettings(topLevelKeys, entryKeys) {
+  const previous = await readSettingsText();
+  if (previous === null) return;
+  const { repos, ...rest } = parseSettings(previous);
+  const kept = {
+    ...keysWhere(rest, (key) => !topLevelKeys.includes(key)),
+    ...(repos !== undefined && {
+      repos: Object.fromEntries(
+        Object.entries(repos).map(([path, entry]) => [path, keysWhere(entry, (key) => !entryKeys.includes(key))]),
+      ),
+    }),
+  };
+  await writeSettingsText(`${JSON.stringify(kept, null, 2)}\n`, previous);
 }

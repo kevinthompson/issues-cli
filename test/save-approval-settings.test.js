@@ -156,22 +156,12 @@ test("approval sources give the entry's and top level's own values, the retired 
   const repository = createRepository(temporaryFolder(t));
   writeSettings({
     complete: "pull-request-passing",
-    close: "auto",
     repos: { [repository]: { tracker: "beads", merge: "review", approval: "auto" } },
   });
 
   assert.deepEqual(await approvalSources({ root: repository, on: null }), {
-    entry: { approval: "auto", onApproval: "merge", waitForChecks: null, pushAfterMerge: null, close: null },
-    topLevel: { approval: null, onApproval: null, waitForChecks: true, pushAfterMerge: null, close: "auto" },
+    entry: { approval: "auto", onApproval: "merge", waitForChecks: null, pushAfterMerge: null },
+    topLevel: { approval: null, onApproval: null, waitForChecks: true, pushAfterMerge: null },
     defaultOnApproval: "merge",
   });
-});
-
-test("approval sources give the retired close of manual as ask, so the settings forms show it that way", async (t) => {
-  const repository = createRepository(temporaryFolder(t));
-  writeSettings({ close: "manual", repos: { [repository]: { tracker: "beads", close: "manual" } } });
-
-  const sources = await approvalSources({ root: repository, on: null });
-  assert.equal(sources.entry.close, "ask");
-  assert.equal(sources.topLevel.close, "ask");
 });

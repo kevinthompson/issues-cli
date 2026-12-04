@@ -3,15 +3,7 @@ import { readFile } from "node:fs/promises";
 import { text } from "node:stream/consumers";
 import { mainCheckout, repositoryRoot } from "../mod/location.js";
 import { trackerFor } from "../mod/trackers/index.js";
-import {
-  closeSettings,
-  approvalSettings,
-  nameSettings,
-  pollSettings,
-  updateSettings,
-  worktreeCommandTemplate,
-  worktreeFolder,
-} from "../mod/trackers/setting.js";
+import { approvalSettings, worktreeFolder } from "../mod/trackers/setting.js";
 import { linearClient } from "../mod/trackers/linear.js";
 import { checkGitHubLogin } from "../mod/trackers/github.js";
 import { checkBeads, checkBeadsDatabase, checkBeadsInstalled, initializeBeads } from "../mod/trackers/beads.js";
@@ -39,8 +31,7 @@ Commands:
                            and body; --json: the whole issue, with the bodyHash edit needs. Comments aren't included
   branch <id> [--json]     Print the branch an issue is worked on; refuse an issue an unfinished issue blocks
   setting <key>            Print one of the repository's settings, with its default applied: approval, onApproval,
-                           waitForChecks, pushAfterMerge, close, name, pollSeconds, updateCheckHours,
-                           worktreeCommand or worktreeFolder
+                           waitForChecks, pushAfterMerge or worktreeFolder
   auth <tracker>           Check the credentials a tracker needs are present: linear (an API key), github (gh logged in)
                            or beads (bd installed and a database in the main checkout); print the fix when they aren't
   auth beads --init        Make the main checkout's Beads database when it has none, as the panel's setup view does,
@@ -195,11 +186,6 @@ const SETTINGS = {
   onApproval: approvalSettings,
   waitForChecks: approvalSettings,
   pushAfterMerge: approvalSettings,
-  close: closeSettings,
-  name: nameSettings,
-  pollSeconds: pollSettings,
-  updateCheckHours: updateSettings,
-  worktreeCommand: async (project) => ({ worktreeCommand: (await worktreeCommandTemplate(project)) ?? "" }),
   worktreeFolder: async (project) => ({ worktreeFolder: await worktreeFolder(project) }),
 };
 

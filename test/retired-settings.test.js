@@ -46,10 +46,10 @@ test("an issues.json with the retired settings still loads, ignoring them", asyn
   const repository = createRepository(temporaryFolder(t));
   writeSettings({
     ...retired,
-    repos: { [repository]: { tracker: "github", repo: "owner/name", ...retired, close: "auto" } },
+    repos: { [repository]: { tracker: "github", repo: "owner/name", ...retired, approval: "auto" } },
   });
 
-  const result = await setting(t, repository, "close");
+  const result = await setting(t, repository, "approval");
 
   assert.equal(result.code, 0);
   assert.equal(result.out, "auto");
@@ -59,11 +59,11 @@ test("saving a repository setting leaves the retired keys in the file", async (t
   const repository = createRepository(temporaryFolder(t));
   writeSettings({ ...retired, repos: { [repository]: { tracker: "beads", ...retired } } });
 
-  await saveRepositorySettings(repository, { pollSeconds: 30 });
+  await saveRepositorySettings(repository, { worktreeSetup: "make" });
 
   assert.deepEqual(readSettings(), {
     ...retired,
-    repos: { [repository]: { tracker: "beads", ...retired, pollSeconds: 30 } },
+    repos: { [repository]: { tracker: "beads", ...retired, worktreeSetup: "make" } },
   });
 });
 
