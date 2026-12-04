@@ -1,10 +1,11 @@
 // Issues in Linear, for repositories whose entry in issues.json names a team (setting.js). The API key is the
-// one secret, kept in the app folder's linear.json, which other mods that call Linear share, or else in LINEAR_API_KEY.
+// one secret, kept in ~/.config/issues/linear.json, or else in LINEAR_API_KEY.
 // A repository lists one scope of issues at a time, every open issue assigned to you, across teams, by
 // default. The team's issues waiting in triage, its other issues and its saved views are scopes, and its
 // open projects are scopes too, each narrowed further to one of its milestones. Scopes other than a view and triage add the issues
 // completed or merged most recently.
 import { appHome, exec, readTextFile, writeTextFile } from "herdr";
+import { configFolder } from "../config-folder.js";
 import { mainCheckout } from "../location.js";
 import { cachedLookup, forgetLookups } from "../lookups.js";
 import { STATUSES, STATUS_LABELS as ISSUE_STATUS_LABELS, priorityRank } from "../issue.js";
@@ -227,8 +228,9 @@ function repoConfig(root, { team, views = {} }) {
   return { teamKey: team, path: root, views: Object.entries(views).map(([name, url]) => ({ name, id: viewId(url) })) };
 }
 
-// The key file, which other Herdr mods that call Linear read the key from too.
-export const linearKeyPath = () => `${appHome()}/linear.json`;
+export const linearKeyPath = () => `${configFolder()}/linear.json`;
+// Where an earlier version kept the key file, which reading the key moves to linearKeyPath.
+const unmovedKeyPath = () => `${appHome()}/linear.json`;
 
 // Where an earlier version kept the key, which reading the key moves to the key file.
 const KEYCHAIN_ITEM = ["-s", "herdr-issues", "-a", "linear"];
@@ -250,6 +252,7 @@ async function keychainKey() {
 /** @returns {Promise<{ text: string | null, fields: Record<string, any>, valid: boolean }>} */
 async function readKeyFile() {
   const text = await readTextFile(linearKeyPath()).catch(noResult);
+  if (text === null && (await moveUnmovedKeyFile())) return readKeyFile();
   try {
     const fields = JSON.parse(text ?? "{}");
     return { text, fields: fields && typeof fields === "object" && !Array.isArray(fields) ? fields : {}, valid: true };
@@ -258,18 +261,41 @@ async function readKeyFile() {
   }
 }
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ */
+async function run(command, args) {
+  const result = await exec(command, args);
+  if (result.code !== 0) throw new Error(`${command} ${args.join(" ")} failed: ${result.stderr.trim()}`);
+}
+
+async function restrictKeyFile() {
+  const path = linearKeyPath();
+  const restricted = await exec("chmod", ["600", path]);
+  if (restricted.code !== 0)
+    throw new Error(`Could not make ${path} readable only by you: ${restricted.stderr.trim()}`);
+}
+
+// Moves an earlier version's key file to linearKeyPath, readable only by the person, when only that one exists;
+// whether it moved one.
+async function moveUnmovedKeyFile() {
+  if ((await readTextFile(unmovedKeyPath()).catch(noResult)) === null) return false;
+  await run("mkdir", ["-p", configFolder()]);
+  await run("mv", ["-n", unmovedKeyPath(), linearKeyPath()]);
+  await restrictKeyFile();
+  return true;
+}
+
 // Writes the key to the key file, keeping its other fields, readable only by the person.
 /**
  * @param {string} apiKey
  * @param {{ text: string | null, fields: Record<string, any> }} keyFile
  */
 async function saveInKeyFile(apiKey, { text, fields }) {
-  const path = linearKeyPath();
-  await exec("mkdir", ["-p", appHome()]);
-  await writeTextFile(path, `${JSON.stringify({ ...fields, apiKey }, null, 2)}\n`, text);
-  const restricted = await exec("chmod", ["600", path]);
-  if (restricted.code !== 0)
-    throw new Error(`Could not make ${path} readable only by you: ${restricted.stderr.trim()}`);
+  await run("mkdir", ["-p", configFolder()]);
+  await writeTextFile(linearKeyPath(), `${JSON.stringify({ ...fields, apiKey }, null, 2)}\n`, text);
+  await restrictKeyFile();
 }
 
 const FIELD = "\x1e";

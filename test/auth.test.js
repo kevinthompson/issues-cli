@@ -91,7 +91,7 @@ describe("issues auth linear", () => {
       if (text !== null) writeLinearKey(text);
       const { code, output } = await auth(t, "linear");
       assert.equal(code, 1);
-      assert.match(output, /Linear API key (in|from) ~\/\.config\/herdr-app\/linear\.json/);
+      assert.match(output, /Linear API key (in|from) ~\/\.config\/issues\/linear\.json/);
       assert.match(output, /Settings → Account → Security & access/);
       assert.match(output, /add it to that file yourself as `"apiKey"`/);
       assert.doesNotMatch(output, /Keychain|security add/);
