@@ -24,6 +24,12 @@
 //                                 changing only those labels, and refused, changing nothing, when the tracker
 //                                 has no label by one of the names)
 //   tracker.start(issue)        → marks the issue in progress
+//   tracker.create(fields)      → { id, url (null for Beads) } of a new issue in the tracker's default status, made
+//                                 from { title, body, labels, assignToMe, blockedBy }: labels by name, as update
+//                                 takes them, which Beads takes as given; assignToMe assigns the person, for Linear
+//                                 and GitHub; blockedBy, issue IDs recorded as blocking it. Refused, creating
+//                                 nothing, when the tracker has no label by one of the names or no issue by one of
+//                                 the IDs
 //   tracker.viewerId()          → the person's Linear user ID, for Linear
 //
 // Issue: { id, title, status, priority (0 none … 4 low), order (a number, or null),
@@ -133,6 +139,17 @@
  */
 
 /**
+ * @typedef {object} NewIssue
+ * @property {string} title
+ * @property {string} body
+ * @property {string[]} [labels]
+ * @property {boolean} [assignToMe]
+ * @property {string[]} [blockedBy]
+ */
+
+/** @typedef {{ id: string, url: string | null }} CreatedIssue */
+
+/**
  * @typedef {object} Tracker
  * @property {"linear" | "github" | "beads"} kind
  * @property {string} name
@@ -149,6 +166,7 @@
  * @property {() => Promise<string[]>} [labels]
  * @property {(issue: Issue, changes: IssueChanges) => Promise<void>} update
  * @property {(issue: Issue) => Promise<void>} start
+ * @property {(fields: NewIssue) => Promise<CreatedIssue>} create
  * @property {() => Promise<string>} [viewerId]
  */
 

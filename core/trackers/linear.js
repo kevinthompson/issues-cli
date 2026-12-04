@@ -156,6 +156,9 @@ const TEAM_LABELS = `query($team: String!, $first: Int!, $after: String) { team(
   labels(first: $first, after: $after) { pageInfo { hasNextPage endCursor } nodes { id name isGroup parent { name } } } } }`;
 const ADD_LABEL = `mutation($id: String!, $labelId: String!) { issueAddLabel(id: $id, labelId: $labelId) { success } }`;
 const REMOVE_LABEL = `mutation($id: String!, $labelId: String!) { issueRemoveLabel(id: $id, labelId: $labelId) { success } }`;
+const TEAM_ID = `query($team: String!) { team(id: $team) { id } }`;
+const CREATE = `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }`;
+const CREATE_RELATION = `mutation($input: IssueRelationCreateInput!) { issueRelationCreate(input: $input) { success } }`;
 
 // A label in a label group is named after its group too, since names repeat across groups: "cloud-agent > one-shot".
 /** @param {LinearLabel} label */
@@ -709,6 +712,34 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
     for (const name of removeLabels) await linear(REMOVE_LABEL, { id: issue.linearId, labelId: labelId(name) });
   }
 
+  // Each blocker becomes a relation in which it blocks the new issue, as tracker.get reads blockers back.
+  /** @param {import("./index.js").NewIssue} fields */
+  async function create({ title, body, labels: names = [], assignToMe = false, blockedBy = [] }) {
+    const teamLabels = await labelsOf(repo.teamKey);
+    refuseUnknownLabels(
+      names,
+      teamLabels.map((label) => label.name),
+      `Linear team ${repo.teamKey}`,
+    );
+    const blockers = await Promise.all(blockedBy.map(get));
+    const unknownBlockers = blockedBy.filter((_, index) => !blockers[index]);
+    if (unknownBlockers.length) throw new Error(`Linear has no issue ${unknownBlockers.join(", ")}`);
+    const { team } = await linear(TEAM_ID, { team: repo.teamKey });
+    /** @type {Record<string, any>} */
+    const input = {
+      teamId: team.id,
+      title,
+      description: body,
+      labelIds: names.map((name) => teamLabels.find((label) => label.name === name).id),
+    };
+    if (assignToMe) input.assigneeId = (await linear(VIEWER, {})).viewer.id;
+    const { issue } = (await linear(CREATE, { input })).issueCreate;
+    for (const blocker of blockers) {
+      await linear(CREATE_RELATION, { input: { issueId: blocker.linearId, relatedIssueId: issue.id, type: "blocks" } });
+    }
+    return { id: issue.identifier, url: issue.url };
+  }
+
   /** @type {Tracker} */
   const tracker = {
     kind: "linear",
@@ -759,6 +790,7 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
       if (!current.assignee) input.assigneeId = viewer.id;
       await linear(UPDATE, { id: issue.linearId, input });
     },
+    create,
   };
   return tracker;
 }

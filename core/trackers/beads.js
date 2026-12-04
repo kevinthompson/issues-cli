@@ -239,6 +239,23 @@ export async function beadsTracker({ root: projectRoot, on }) {
     for (const label of removeLabels) await bd(["label", "remove", issue.id, label]);
   }
 
+  // Labels are added one at a time, since `bd create --labels` would split a name holding a comma. Beads has no
+  // assignees, so assignToMe has nothing to set.
+  /**
+   * @param {import("./index.js").NewIssue} fields
+   * @returns {Promise<import("./index.js").CreatedIssue>}
+   */
+  async function create({ title, body, labels = [], blockedBy = [] }) {
+    const blockers = await Promise.all(blockedBy.map(get));
+    const unknownBlockers = blockedBy.filter((_, index) => !blockers[index]);
+    if (unknownBlockers.length) throw new Error(`Beads has no issue ${unknownBlockers.join(", ")}`);
+    /** @type {BeadsRecord} */
+    const created = await bd(["create", `--title=${title}`, `--description=${body}`]);
+    for (const label of labels) await bd(["label", "add", created.id, label]);
+    for (const blocker of blockers) await bd(["dep", "add", created.id, blocker.id]);
+    return { id: created.id, url: null };
+  }
+
   return {
     kind: "beads",
     name: "Beads",
@@ -285,5 +302,6 @@ export async function beadsTracker({ root: projectRoot, on }) {
     async start(issue) {
       await bd(["update", issue.id, "--status", "in_progress"]);
     },
+    create,
   };
 }
