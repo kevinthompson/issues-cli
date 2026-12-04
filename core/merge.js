@@ -9,11 +9,11 @@
 // `issues merge --check` runs checkMerge, mergeIssue's checks alone, so a session can confirm before asking for
 // approval that approving will merge: it tests the merge with git merge-tree and changes no checkout or ref.
 /**
- * @import { ExecResult } from "herdr"
+ * @import { ExecResult } from "./host.js"
  * @import { Issue, Project, Tracker } from "./trackers/index.js"
  * @import { Checkout } from "./worktree.js"
  */
-import { exec } from "herdr";
+import { exec } from "./host.js";
 import { checkouts, MAIN_BRANCHES } from "./worktree.js";
 import { approvalSettings } from "./trackers/setting.js";
 import { touchChangedStamp } from "./shared-context.js";

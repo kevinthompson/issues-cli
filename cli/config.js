@@ -1,9 +1,9 @@
 // `issues config`: shows and changes the repository's entry in issues.json, or its top level with --all, through the
-// same save functions the panel uses (mod/trackers/setting.js), so both validate and write the file the same way.
+// same save functions the panel uses (core/trackers/setting.js), so both validate and write the file the same way.
 // A save that setting.js refuses throws a ConfigRefusal, having changed nothing; arguments the command doesn't take
 // throw a ConfigUsageError.
-import { mainCheckout } from "../mod/location.js";
-import { SetupProblem } from "../mod/trackers/problems.js";
+import { mainCheckout } from "../core/repository.js";
+import { SetupProblem } from "../core/trackers/problems.js";
 import {
   abbreviateHome,
   APPROVAL_QUESTION_KEYS,
@@ -20,7 +20,7 @@ import {
   saveView,
   topLevelSettings,
   trackerSetting,
-} from "../mod/trackers/setting.js";
+} from "../core/trackers/setting.js";
 
 export class ConfigRefusal extends Error {}
 export class ConfigUsageError extends Error {}

@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, test } from "node:test";
-import { appHome } from "../cli/herdr.js";
-import { forgetLookups } from "../mod/lookups.js";
-import { approvalSettings, saveTopLevelSettings, settingsPath } from "../mod/trackers/setting.js";
+import { appHome } from "../cli/node-host.js";
+import { forgetLookups } from "../core/lookups.js";
+import { approvalSettings, saveTopLevelSettings, settingsPath } from "../core/trackers/setting.js";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 
 const unmovedPath = () => join(appHome(), "issues.json");

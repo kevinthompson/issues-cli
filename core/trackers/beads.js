@@ -13,8 +13,8 @@
 // P3 → Low (4) and P4 → None (0). An issue blocks another through a `blocks` dependency.
 // A database with epics that aren't closed offers them as scopes after the default one, which lists every issue:
 // an epic's scope lists only its own children, not theirs.
-import { exec, readTextFile } from "herdr";
-import { mainCheckout } from "../location.js";
+import { exec, readTextFile } from "../host.js";
+import { mainCheckout } from "../repository.js";
 import { cachedLookup } from "../lookups.js";
 import { bdMissing, bdFailed, beadsNotInitialized } from "./problems.js";
 import { refuseUnknownLabels } from "./labels.js";

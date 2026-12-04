@@ -5,8 +5,8 @@ import { afterEach, beforeEach, test } from "node:test";
 import { defaults, stubHerdrCountingAnnouncements } from "./support/herdr.js";
 import { saveLinearKeyFile } from "./support/linear-key.js";
 import { createRepository, temporaryFolder } from "./support/repository.js";
-import { forgetLookups } from "../mod/lookups.js";
-import { settingsPath } from "../mod/trackers/setting.js";
+import { forgetLookups } from "../core/lookups.js";
+import { settingsPath } from "../core/trackers/setting.js";
 import { main } from "../cli/main.js";
 
 const startingFolder = process.cwd();

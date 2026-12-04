@@ -3,9 +3,9 @@
 // approved work opens pull requests, pushed with an open pull request whose checks pass when waitForChecks is true; or
 // when the person canceled it, or the issue ended in a decision (discarded) whose branch is deliberately not merged,
 // which still needs everything committed. finishedWork answers that, and finishInstructions writes the final block.
-import { exec } from "herdr";
-import { MAIN_BRANCHES } from "../mod/worktree.js";
-import { pullRequestChecks } from "../mod/pull-request-checks.js";
+import { exec } from "../core/host.js";
+import { MAIN_BRANCHES } from "../core/worktree.js";
+import { pullRequestChecks } from "../core/pull-request-checks.js";
 
 async function run(command, args, cwd) {
   const result = await exec(command, args, { cwd }).catch((error) => ({

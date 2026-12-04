@@ -1,11 +1,8 @@
-// The `herdr` module for the issues CLI (bin/issues), which runs the panel's modules in Node rather than in
-// the app. It exports every name those modules import, following the app's contract in gpui-kit.d.ts, for
-// this computer only: a call with a machine (`on`) rejects, and there are no spaces or panes, since the CLI
-// doesn't talk to the running app. A module the CLI loads that imports a new name from `herdr` needs this
-// file to export it too.
+// The host core/ runs on in the issues CLI (core/host.js), for this computer only: a call with a machine (`on`)
+// rejects, since the CLI doesn't reach other machines.
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -20,7 +17,6 @@ function refuseRemote(on) {
 export const home = () => homedir();
 export const appHome = () => process.env.HERDR_APP_HOME || join(homedir(), ".config/herdr-app");
 
-// Resolves with the exit code and output, even when the program fails; rejects when it can't start or runs too long.
 export function exec(command, args = [], { cwd, on = null, timeout = DEFAULT_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
     refuseRemote(on);
@@ -43,7 +39,6 @@ export async function readTextFile(path, { on = null } = {}) {
   }
 }
 
-// Writes only when the file still holds `expected` (null: when it doesn't exist), replacing it atomically.
 export async function writeTextFile(path, text, expected) {
   const current = await readTextFile(path);
   if (current !== expected) throw new Error(`${path} changed since it was read`);
@@ -53,6 +48,6 @@ export async function writeTextFile(path, text, expected) {
   return null;
 }
 
-export const spaces = () => [];
-export const panes = () => [];
-export const focused = () => null;
+export const folderNames = (path) => readdir(path);
+
+export const nodeHost = { exec, readTextFile, writeTextFile, folderNames, home, appHome };

@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { commitFile, createRepository, git, temporaryFolder } from "./support/repository.js";
-import { settingsPath } from "../mod/trackers/setting.js";
+import { settingsPath } from "../core/trackers/setting.js";
 
 const issuesCli = fileURLToPath(new URL("../bin/issues", import.meta.url));
 const gitFolder = dirname(spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim());

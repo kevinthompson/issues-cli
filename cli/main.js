@@ -1,15 +1,15 @@
 // The issues CLI's commands. Each answers for the git repository holding the current folder, on this computer.
 import { readFile } from "node:fs/promises";
 import { text } from "node:stream/consumers";
-import { mainCheckout, repositoryRoot } from "../mod/location.js";
-import { trackerFor } from "../mod/trackers/index.js";
-import { approvalSettings, worktreeFolder } from "../mod/trackers/setting.js";
-import { linearClient } from "../mod/trackers/linear.js";
-import { checkGitHubLogin } from "../mod/trackers/github.js";
-import { checkBeads, checkBeadsDatabase, checkBeadsInstalled, initializeBeads } from "../mod/trackers/beads.js";
-import { isUnstarted, needsNewBranch, STATUSES } from "../mod/issue.js";
-import { checkMerge, finishVerifiedMerge, mergeIssue, MergeRefusal } from "../mod/merge.js";
-import { publishOpenIssue, publishScope, readSharedContext, touchChangedStamp } from "../mod/shared-context.js";
+import { mainCheckout, repositoryRoot } from "../core/repository.js";
+import { trackerFor } from "../core/trackers/index.js";
+import { approvalSettings, worktreeFolder } from "../core/trackers/setting.js";
+import { linearClient } from "../core/trackers/linear.js";
+import { checkGitHubLogin } from "../core/trackers/github.js";
+import { checkBeads, checkBeadsDatabase, checkBeadsInstalled, initializeBeads } from "../core/trackers/beads.js";
+import { isUnstarted, needsNewBranch, STATUSES } from "../core/issue.js";
+import { checkMerge, finishVerifiedMerge, mergeIssue, MergeRefusal } from "../core/merge.js";
+import { publishOpenIssue, publishScope, readSharedContext, touchChangedStamp } from "../core/shared-context.js";
 import { openWorktree } from "./worktree.js";
 import { config, ConfigRefusal, ConfigUsageError } from "./config.js";
 import { finishedWork, finishInstructions } from "./finish.js";

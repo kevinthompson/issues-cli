@@ -1,8 +1,7 @@
 #!/usr/bin/env node
-// The issues CLI: runs the Herdr issues panel's own modules outside the app, so scripts and skills share
-// the panel's rules. The panel's modules import from `herdr`, which exists only inside the app; the hook
-// below points that import at cli/herdr.js before any of them load. A node too old for the hook reruns the
-// CLI with a newer node from later on the PATH.
+// The issues CLI: runs core/'s modules, the same ones the Herdr issues panel bundles, with the Node host
+// (cli/node-host.js), so scripts and skills share the panel's rules. A node older than 22.15, which lacks
+// module.registerHooks, reruns the CLI with a newer node from later on the PATH (cli/relaunch.js).
 import * as nodeModule from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -11,11 +10,9 @@ if (!nodeModule.registerHooks) {
   process.exit(relaunchWithNewerNode(fileURLToPath(import.meta.url), process.argv.slice(2)));
 }
 
-const herdrShim = new URL("../cli/herdr.js", import.meta.url).href;
-nodeModule.registerHooks({
-  resolve: (specifier, context, nextResolve) =>
-    specifier === "herdr" ? { url: herdrShim, shortCircuit: true } : nextResolve(specifier, context),
-});
+const { setHost } = await import("../core/host.js");
+const { nodeHost } = await import("../cli/node-host.js");
+setHost(nodeHost);
 
 const { main } = await import("../cli/main.js");
 process.exitCode = await main(process.argv.slice(2));

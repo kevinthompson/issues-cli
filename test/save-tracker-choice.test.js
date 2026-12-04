@@ -3,8 +3,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import { createRepository, temporaryFolder } from "./support/repository.js";
-import { forgetLookups } from "../mod/lookups.js";
-import { saveTrackerChoice, settingsPath, trackerSetting } from "../mod/trackers/setting.js";
+import { forgetLookups } from "../core/lookups.js";
+import { saveTrackerChoice, settingsPath, trackerSetting } from "../core/trackers/setting.js";
 
 function writeSettings(settings) {
   mkdirSync(join(settingsPath(), ".."), { recursive: true });

@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { beforeEach, describe, test } from "node:test";
 import { commitFile, createRepository, git, temporaryFolder } from "./support/repository.js";
 import { stubHerdrCountingAnnouncements } from "./support/herdr.js";
-import { forgetLookups } from "../mod/lookups.js";
-import { settingsPath } from "../mod/trackers/setting.js";
+import { forgetLookups } from "../core/lookups.js";
+import { settingsPath } from "../core/trackers/setting.js";
 import {
   canOfferMerge,
   checkMerge,
@@ -13,7 +13,7 @@ import {
   MergedWithProblems,
   mergeIssue,
   MergeRefusal,
-} from "../mod/merge.js";
+} from "../core/merge.js";
 
 beforeEach(() => forgetLookups());
 

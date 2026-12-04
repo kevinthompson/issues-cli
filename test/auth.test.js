@@ -4,8 +4,8 @@ import { dirname } from "node:path";
 import { beforeEach, describe, test } from "node:test";
 import { stubHerdr } from "./support/herdr.js";
 import { clearKeychain, keychainPassword, saveKeychainPassword } from "./support/keychain.js";
-import { forgetLookups } from "../mod/lookups.js";
-import { linearKeyPath } from "../mod/trackers/linear.js";
+import { forgetLookups } from "../core/lookups.js";
+import { linearKeyPath } from "../core/trackers/linear.js";
 import { main } from "../cli/main.js";
 
 const API_KEY = "lin_api_secret";

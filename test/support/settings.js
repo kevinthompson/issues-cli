@@ -2,7 +2,7 @@
 // (panel-settings.js) in the tests' temporary home.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { settingsPath } from "../../mod/trackers/setting.js";
+import { settingsPath } from "../../core/trackers/setting.js";
 import { panelSettingsPath } from "../../mod/panel-settings.js";
 
 function writeJson(path, value) {

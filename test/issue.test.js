@@ -10,7 +10,7 @@ import {
   statusIcon,
   stripBadges,
   waitingIssues,
-} from "../mod/issue.js";
+} from "../core/issue.js";
 
 const issue = (id, status, { priority = 0, blockedBy = [] } = {}) => ({
   id,

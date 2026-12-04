@@ -4,7 +4,7 @@
 // an unknown issue, a status the tracker can't set, a body that changed since its caller read it or an unchecked item
 // number the body doesn't have; the tracker itself refuses an unknown label.
 import { createHash } from "node:crypto";
-import { touchChangedStamp } from "../mod/shared-context.js";
+import { touchChangedStamp } from "../core/shared-context.js";
 
 export class ChangeRefusal extends Error {}
 
