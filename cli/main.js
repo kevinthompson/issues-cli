@@ -15,7 +15,6 @@ import { linearClient } from "../mod/trackers/linear.js";
 import { checkGitHubLogin } from "../mod/trackers/github.js";
 import { checkBeads, checkBeadsDatabase, checkBeadsInstalled, initializeBeads } from "../mod/trackers/beads.js";
 import { isUnstarted, needsNewBranch, STATUSES } from "../mod/issue.js";
-import { issueSpaceName } from "../mod/space-name.js";
 import { checkMerge, finishVerifiedMerge, mergeIssue, MergeRefusal } from "../mod/merge.js";
 import { publishOpenIssue, publishScope, readSharedContext, touchChangedStamp } from "../mod/shared-context.js";
 import { openWorktree } from "./worktree.js";
@@ -38,7 +37,6 @@ Commands:
   show <id> [--json]       Print an issue as the tracker reads it: title, status, labels, blockers, branch, pull requests
                            and body; --json: the whole issue, with the bodyHash edit needs. Comments aren't included
   branch <id> [--json]     Print the branch an issue is worked on; refuse an issue an unfinished issue blocks
-  space-name <id>          Print the name of the issue's worktree space, from the repository's spaceName setting
   setting <key>            Print one of the repository's settings, with its default applied: approval, onApproval,
                            waitForChecks, pushAfterMerge, close, name, pollSeconds, updateCheckHours or
                            worktreeCommand
@@ -188,11 +186,6 @@ async function branch(args) {
       JSON.stringify({ id: issue.id, branch: issue.branch, new: needsNewBranch(issue), blockedBy: issue.blockedBy }),
     );
   else console.log(issue.branch);
-}
-
-async function spaceName([id]) {
-  if (!id) throw new Error("space-name needs an issue ID");
-  console.log(await issueSpaceName(await currentProject(), id));
 }
 
 const SETTINGS = {
@@ -603,7 +596,6 @@ const COMMANDS = {
   tracker,
   show,
   branch,
-  "space-name": spaceName,
   setting,
   auth,
   context,
