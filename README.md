@@ -1,0 +1,145 @@
+# issues
+
+`issues` works a repository's issues from the command line, wherever they're tracked: a Linear team, GitHub Issues or a local [Beads](https://github.com/steveyegge/beads) database. It reads and changes issues, opens a worktree on an issue's branch, merges it into main and checks the work is finished, applying the same rules for every tracker. Scripts and other tools build on it, and the package's modules let a client bundle the same rules.
+
+## Installation
+
+The CLI needs Node.js 22.15 or later and git. Install a tagged version from GitHub:
+
+```sh
+npm install -g github:kevinthompson/issues-cli#v1.0.0
+issues --help
+```
+
+Each tracker needs its own tools and credentials:
+
+- **Linear**: a personal API key, created in Linear under Settings → Account → Security & access ([linear.app/settings/account/security](https://linear.app/settings/account/security)). Save it as `"apiKey"` in `~/.config/issues/linear.json`, `{ "apiKey": "lin_api_…" }`, readable only by you, or set `LINEAR_API_KEY` in your shell profile; a key in the file takes precedence. If a dotfiles repository tracks `~/.config/issues/`, add `linear.json` to its `.gitignore`.
+- **GitHub**: the GitHub CLI, signed in with `gh auth login`.
+- **Beads**: the `bd` CLI (`brew install beads`) and a database in the repository's main checkout, which `issues auth beads --init` makes.
+
+`issues auth <tracker>` checks what a tracker needs and prints the fix when something is missing.
+
+## Using it as a package
+
+Clients pin a version with a GitHub tag rather than the npm registry, `"issues-cli": "github:kevinthompson/issues-cli#v1.0.0"`, and import:
+
+- `issues-cli`: the trackers, issue rules, merging, worktrees and shared context (`core/index.js`);
+- `issues-cli/host`: `setHost`, which a client calls with its own host before using the modules above (`core/host.js` describes a host);
+- `issues-cli/node-host`: the host the CLI runs on, for this computer;
+- `issues-cli/cli` and `issues-cli/bin/issues`: the CLI itself, for a client that bundles it.
+
+## Commands
+
+Run the commands in any checkout of a repository. `issues --help` describes each one and its options.
+
+| Command                                                     | What it does                                                                                        |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `tracker`                                                   | Print the tracker the repository's issues live in.                                                  |
+| `show <id>`                                                 | Print an issue: title, status, labels, blockers, branch, pull requests and body.                    |
+| `branch <id>`                                               | Print the branch an issue is worked on.                                                             |
+| `setting <key>`                                             | Print one of the repository's settings, with its default applied.                                   |
+| `config …`                                                  | Show and change the repository's settings (see [Configuration](#configuration)).                    |
+| `auth <tracker>`                                            | Check the credentials a tracker needs.                                                              |
+| `context [<words>…]`                                        | Print the tracker, its labels and the issues whose titles share the most words.                     |
+| `scopes`, `list [<scope>]`                                  | Print the issue lists the tracker offers, and the open issues in one.                               |
+| `publish-scope`, `publish-open`, `published`                | Publish and read the list and issue a client shows, through `~/.config/issues`.                     |
+| `announce-change`                                           | Tell clients watching `~/.config/issues` that an issue changed.                                     |
+| `start <id>`, `status <id> <status>`                        | Mark an issue in progress, or set its status.                                                       |
+| `edit <id>`, `check <id>`, `label <id>`                     | Replace an issue's body, check off its task-list items, and add or remove its labels.               |
+| `worktree <id>`, `worktree --branch <branch>`               | Create or reuse the worktree on an issue's or a branch's branch and print `cd <path>`.              |
+| `merge <id>`, `merge --check <id>`, `merge --verified <id>` | Merge an issue's branch into main and mark the issue done, or check it would merge.                 |
+| `finish <id>`                                               | Check an issue's work is finished: nothing uncommitted, and its branch merged or in a pull request. |
+
+## Configuration
+
+The settings live in `~/.config/issues/issues.json`, with one entry per repository under `repos`, keyed by the path of the repository's main checkout with `~` for your home folder, so its worktrees share it. The file holds no secrets. A repository without an entry uses Linear.
+
+```json
+{
+  "repos": {
+    "~/Code/web": { "tracker": "linear", "team": "WEB" },
+    "~/Code/notes": { "tracker": "beads" },
+    "~/Code/api": { "tracker": "github", "approval": "auto", "onApproval": "pull-request" }
+  }
+}
+```
+
+### The `issues config` command
+
+`issues config` changes the file for you. It validates each value, keeps every other repository's settings, and refuses, changing nothing, a value the file doesn't take.
+
+```sh
+issues config show [--json]                 # each setting, and whether it's the repository's own, the top level's or the default
+issues config tracker linear <team>         # or: github [<owner/name>], or: beads
+issues config set <key> <value> [--all]     # approval, onApproval, waitForChecks, pushAfterMerge, worktreeSetup or worktreeFolder
+issues config clear <key> [--all]
+issues config views [--json]                # a Linear repository's saved views
+issues config view add <name> <url>
+issues config view remove <name>
+```
+
+`set` and `clear` change the repository's entry, which needs a tracker first; `--all` changes the top level instead, for every repository without its own value. `worktreeSetup` is set per repository only.
+
+### `tracker`
+
+`linear`, `github` or `beads`. A `linear` entry also needs `team`, the Linear team's key. A `github` entry can name a repository other than origin's in `repo`, as `owner/name`.
+
+`beads` lists the issues in the repository's own Beads database, which `bd init` makes in the main checkout's `.beads/` folder; every worktree shares it. Beads keeps its database out of git, so changing an issue never makes a commit. Its statuses read as todo (`open` and `blocked`), in progress, backlog (`deferred`) and done (`closed`), plus in review (`in_review`) when the database adds that custom status with `bd config set status.custom "in_review:frozen"`, and its priorities P0 to P4 as Urgent, High, Medium, Low and None.
+
+### `views`
+
+A Linear entry can list saved Linear views as extra issue lists, which `issues scopes` and `issues list` offer beside the team's own. `views` maps each view's name to its URL, which you copy from the browser's address bar with the view open in Linear:
+
+```json
+"~/Code/web": {
+  "tracker": "linear",
+  "team": "WEB",
+  "views": { "Checkout bugs": "https://linear.app/acme/view/checkout-bugs-a8875271fcf5" }
+}
+```
+
+`issues config view add <name> <url>` and `issues config view remove <name>` change them.
+
+### `approval`, `onApproval`, `waitForChecks` and `pushAfterMerge`
+
+These settings say how an issue's branch is approved and reaches main. An issue is done once its branch is in main, whichever you choose. `issues setting <key>` prints each, with its default applied, for scripts and agents to follow.
+
+- `approval`: `ask` (the default) asks for the person's approval before merging or opening a pull request; `auto` goes straight on once the work is verified.
+- `onApproval`: `merge` merges the branch into main on this computer, as `issues merge` does; `pull-request` pushes it and opens a pull request. Without the setting, it's `pull-request` when the repository's origin is on GitHub, else `merge`.
+- `waitForChecks`: with `onApproval: "pull-request"`, `true` counts the work finished only once the pull request's checks pass; `false` (the default) counts it finished once the pull request is open.
+- `pushAfterMerge`: with `onApproval: "merge"`, `true` has `issues merge` push main to the remote it tracks; `false` (the default) leaves main on this computer. When the push fails, the merge and the issue's done status stay, and the error says why.
+
+Each can also go at the top level of `issues.json`, for every repository; a repository's own value wins, and the default applies without either.
+
+The retired `merge` and `complete` settings still work where these aren't set: `merge: "auto"` means `approval: "auto"` and `onApproval: "merge"`; `"review"` means `"ask"` and `"merge"`; `"pull-request"` means `onApproval: "pull-request"`. `complete: "pull-request-passing"` means `waitForChecks: true`, and its other values `false`. Saving any of the new settings removes `merge` and `complete` there.
+
+### `worktreeSetup`
+
+A command `issues worktree` runs once in each worktree it creates, such as one that installs the branch's dependencies; it doesn't run again when it reuses a worktree. It runs through your login shell (`$SHELL -lc`), so it finds the tools on your profile's `PATH`, and its output goes to stderr. When it fails, `issues worktree` says which command failed, keeps the worktree and exits with an error.
+
+```json
+"~/Code/web": { "tracker": "linear", "team": "WEB", "worktreeSetup": "npm install" }
+```
+
+`issues worktree` copies nothing else into a new worktree. The main checkout is the first path `git worktree list` prints, so the command can copy files git ignores from there.
+
+### `worktreeFolder`
+
+The folder `issues worktree` puts new worktrees under, each at `<worktreeFolder>/<repository>/<branch>`, written with `~` for your home folder. Empty uses `~/.local/share/issues/worktrees`. Set it at the top level for every repository, or in an entry for one repository, which overrides the top level's. A branch that already has a worktree keeps using it wherever it is.
+
+```json
+{ "worktreeFolder": "~/worktrees" }
+```
+
+## Development
+
+```sh
+npm ci
+npm run check
+```
+
+`AGENTS.md` describes the repository's layout and conventions.
+
+## License
+
+MIT
