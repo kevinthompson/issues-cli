@@ -63,8 +63,8 @@ Commands:
   auth beads --init        Make the main checkout's Beads database when it has none,
                            named with the initials of the checkout's folder name, then check as auth beads does
   context [<words>...]     Print, as JSON, what /issues:create checks before writing: the tracker, after checking its
-                           credentials as auth does, its labels (Linear's and GitHub's; null for Beads) and up to 10
-                           of its listed issues whose titles share the most words with <words>
+                           credentials as auth does, its labels (Linear's and GitHub's; null for Beads) and the first
+                           10 issues search finds for <words>
   search <words>... [--json]
                            Print up to 20 unfinished issues, triage and backlog included, across the repository's
                            Linear team, GitHub repository or Beads database, whose title or body contains any of the
@@ -322,33 +322,14 @@ async function auth([kind, ...rest]) {
 }
 
 const MAX_SIMILAR_ISSUES = 10;
-const MIN_MATCHED_WORD_LENGTH = 4;
-const titleWords = (text) =>
-  new Set(
-    text
-      .toLowerCase()
-      .split(/[^\p{L}\p{N}]+/u)
-      .filter((word) => word.length >= MIN_MATCHED_WORD_LENGTH),
-  );
-
-function similarIssues(issues, searchWords) {
-  const wanted = titleWords(searchWords.join(" "));
-  return issues
-    .map((issue) => ({ issue, shared: [...titleWords(issue.title)].filter((word) => wanted.has(word)).length }))
-    .filter(({ shared }) => shared > 0)
-    .sort((a, b) => b.shared - a.shared)
-    .slice(0, MAX_SIMILAR_ISSUES)
-    .map(({ issue: { id, title, status } }) => ({ id, title, status }));
-}
 
 async function context(searchWords) {
   const tracker = await currentTracker();
   await AUTH_CHECKS[tracker.kind]();
-  const [labels, issues] = await Promise.all([tracker.labels?.() ?? null, tracker.list()]);
+  const [labels, matches] = await Promise.all([tracker.labels?.() ?? null, tracker.search(searchWords)]);
+  const similarIssues = matches.slice(0, MAX_SIMILAR_ISSUES).map(({ id, title, status }) => ({ id, title, status }));
   const { kind, name, team = null, repo = null } = tracker;
-  console.log(
-    JSON.stringify({ tracker: { kind, name, team, repo }, labels, similarIssues: similarIssues(issues, searchWords) }),
-  );
+  console.log(JSON.stringify({ tracker: { kind, name, team, repo }, labels, similarIssues }));
 }
 
 async function search(args) {

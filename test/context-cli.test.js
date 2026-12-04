@@ -14,11 +14,11 @@ const startingFolder = process.cwd();
 beforeEach(() => forgetLookups());
 afterEach(() => process.chdir(startingFolder));
 
-const issueNode = (number, title) => ({
+const issueNode = (number, title, body = "") => ({
   number,
   title,
   url: `https://github.com/${REPO}/issues/${number}`,
-  body: "",
+  body,
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-01T00:00:00Z",
   closedAt: null,
@@ -89,6 +89,15 @@ test("context lists the issues sharing the most title words first, ignoring shor
     JSON.parse(result.out).similarIssues.map((issue) => issue.id),
     ["#2", "#3"],
   );
+});
+
+test("context finds issues by their bodies too, as search does", async (t) => {
+  githubRepository(t, {
+    nodes: [issueNode(1, "Fix a typo in the README"), issueNode(2, "Poll less often", "Wastes the battery")],
+  });
+  const result = await context(t, ["battery"]);
+  assert.equal(result.code, 0, result.err);
+  assert.deepEqual(JSON.parse(result.out).similarIssues, [{ id: "#2", title: "Poll less often", status: "todo" }]);
 });
 
 test("context stops with the credentials' fix when gh isn't logged in", async (t) => {
