@@ -15,7 +15,7 @@ import { linearClient } from "../mod/trackers/linear.js";
 import { checkGitHubLogin } from "../mod/trackers/github.js";
 import { checkBeads, checkBeadsDatabase, checkBeadsInstalled, initializeBeads } from "../mod/trackers/beads.js";
 import { isUnstarted, needsNewBranch, STATUSES } from "../mod/issue.js";
-import { issueSpaceName, newIssueSpaceName } from "../mod/space-name.js";
+import { issueSpaceName } from "../mod/space-name.js";
 import { checkMerge, finishVerifiedMerge, mergeIssue, MergeRefusal } from "../mod/merge.js";
 import { publishOpenIssue, publishScope, readSharedContext, touchChangedStamp } from "../mod/shared-context.js";
 import { openWorktree } from "./worktree.js";
@@ -72,14 +72,11 @@ Commands:
                            in a decision recorded in an issue comment and its branch is deliberately not merged, so
                            skip the merged-or-pull-request check but still refuse uncommitted work; --checks-recorded: failing
                            checks are recorded in an issue comment as not caused by the branch
-  worktree <id> [--name <space name>]
-                           Open the issue's branch in a worktree, in a new Herdr space named after the issue and
-                           marked working, as mark working does: 󰄱 <space name>. An issue in triage, backlog or todo
-                           is first marked in progress, as start does; a refused start only warns. The space runs
-                           the repository's worktreeCommand setting
-  worktree --branch <branch> [--new] [--name <space name>] [--issue <id>]
-                           Open a branch in a worktree; --new: it can't be on origin yet, so don't fetch; --issue: the
-                           branch is the issue's, so the space runs the repository's worktreeCommand for it
+  worktree <id> [--json]   Create or reuse the worktree on the issue's branch and print \`cd <path>\`; --json: print
+                           { path, created } instead. An issue in triage, backlog or todo is first marked in
+                           progress, as start does; a refused start only warns. Progress goes to stderr
+  worktree --branch <branch> [--new] [--json]
+                           Create or reuse a branch's worktree; --new: it can't be on origin yet, so don't fetch
   merge <id>               Merge the issue's branch into main in the main checkout and mark the issue done, then push
                            main when pushAfterMerge is true; refuse, changing nothing, when it can't merge cleanly or
                            onApproval is pull-request. When main moved on, so the merged tree differs from the
@@ -407,7 +404,7 @@ async function announceChange(args) {
 }
 
 function worktreeOptions(args) {
-  const options = { id: null, branch: null, isNew: false, name: null, issueId: null };
+  const options = { id: null, branch: null, isNew: false, json: false };
   const valueAfter = (index) => {
     if (index + 1 >= args.length) throw new Error(`worktree: ${args[index]} needs a value`);
     return args[index + 1];
@@ -415,43 +412,38 @@ function worktreeOptions(args) {
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
     if (arg === "--new") options.isNew = true;
+    else if (arg === "--json") options.json = true;
     else if (arg === "--branch") options.branch = valueAfter(index++);
-    else if (arg === "--name") options.name = valueAfter(index++);
-    else if (arg === "--issue") options.issueId = valueAfter(index++);
     else if (arg.startsWith("--") || options.id) throw new Error(`worktree: unexpected ${arg}`);
     else options.id = arg;
   }
   if (Boolean(options.id) === Boolean(options.branch))
     throw new Error("worktree needs an issue ID or --branch <branch>");
   if (options.id && options.isNew) throw new Error("worktree: --new goes with --branch; an issue decides it itself");
-  if (options.id && options.issueId) throw new Error("worktree: --issue goes with --branch");
   return options;
 }
 
 async function startBeforeOpening(issue) {
   try {
     await startIssue(await currentTracker(), issue.id);
-    console.log(`Started ${issue.id}`);
+    console.error(`Started ${issue.id}`);
   } catch (error) {
     console.error(`issues: couldn't mark ${issue.id} in progress: ${error.message}; opening its worktree anyway`);
   }
 }
 
-async function worktree(args) {
-  const { id, branch, isNew, name, issueId } = worktreeOptions(args);
-  const cwd = process.cwd();
-  if (!id) return openWorktree({ cwd, branch, isNew, name: name ?? branch, issueId });
+async function issueWorktreeBranch(id) {
   const issue = await issueToWork(id);
-  console.log(`${issue.id} is on ${issue.branch}`);
+  console.error(`${issue.id} is on ${issue.branch}`);
   if (isUnstarted(issue)) await startBeforeOpening(issue);
-  const spaceName = newIssueSpaceName(name ?? (await issueSpaceName(await currentProject(), issue.id)));
-  return openWorktree({
-    cwd,
-    branch: issue.branch,
-    isNew: needsNewBranch(issue),
-    name: spaceName,
-    issueId: issue.id,
-  });
+  return { branch: issue.branch, isNew: needsNewBranch(issue) };
+}
+
+async function worktree(args) {
+  const options = worktreeOptions(args);
+  const { branch, isNew } = options.id ? await issueWorktreeBranch(options.id) : options;
+  const { path, created } = await openWorktree({ cwd: process.cwd(), branch, isNew });
+  console.log(options.json ? JSON.stringify({ path, created }) : `cd ${path}`);
 }
 
 async function merge(args) {

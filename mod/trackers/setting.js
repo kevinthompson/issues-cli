@@ -36,7 +36,7 @@
 // close`, and off leaves it open. The panel follows it too, closing a finished issue space or offering Close in its
 // issue view (finished-spaces.js); closeSettings resolves it, ask without it. The retired manual, which only told the person to press
 // cmd+shift+w, still loads and reads as ask, but isn't saved.
-// name, also optional in any entry, names the space `issues worktree` and the worktree dialog open on the main
+// name, also optional in any entry, names the space the panel (issue-space.js) and the worktree dialog open on the main
 // checkout, which the sidebar nests worktree spaces under; nameSettings resolves it, the repository's name without
 // its owner without it or when it's blank.
 // Keys it doesn't know, such as the retired workModel, workEffort and workPrompt, are ignored and kept when an entry
