@@ -16,6 +16,7 @@ import { finishedWork, finishInstructions } from "./finish.js";
 import {
   bodyHash,
   ChangeRefusal,
+  changeIssueBlockers,
   changeIssueLabels,
   checkIssueItems,
   commentOnIssue,
@@ -33,9 +34,10 @@ const USAGE = `Usage: issues <command> [options]
 
 Commands:
   tracker [--json]         Print the tracker the repository's issues live in: its kind, name, Linear team or GitHub repository
-  show <id> [--json]       Print an issue as the tracker reads it: title, status, labels, blockers, branch, pull requests,
-                           body and comments (the first 100, oldest first); --json: the whole issue, with the
-                           bodyHash edit needs
+  show <id> [--json]       Print an issue as the tracker reads it: title, status, labels, unfinished blockers, the
+                           unfinished issues it blocks, branch, pull requests, body and comments (the first 100,
+                           oldest first); --json: the whole issue, the issues it blocks as blocks, with the bodyHash
+                           edit needs
   branch <id> [--json]     Print the branch an issue is worked on; refuse an issue an unfinished issue blocks
   setting <key>            Print one of the repository's settings, with its default applied: approval, onApproval,
                            waitForChecks, pushAfterMerge or worktreeFolder
@@ -133,6 +135,10 @@ Commands:
                            Add and remove the issue's labels by name, keeping its others, and announce the change;
                            refuse, changing nothing, a name the tracker has no label by. A Linear label in a group
                            is named "group > name"
+  blockers <id> [--add <id>]... [--remove <id>]...
+                           Record issues as blocking the issue, or no longer blocking it, keeping its other relations,
+                           and announce the change; refuse, changing nothing, an ID the tracker can't find or one to
+                           remove that doesn't block the issue
   create --title <title> --body-file <file> [--label <name>]... [--assign-me] [--blocked-by <id>]... [--json]
                            Create an issue in the tracker's default status with the file, or standard input when
                            <file> is -, as its body, announce the change and print its ID; --json: print { id, url },
@@ -187,6 +193,7 @@ function issueText(issue, { prioritized }) {
     ["Priority", prioritized && PRIORITIES[issue.priority]],
     ["Labels", issue.labels.join(", ")],
     ["Blocked by", issue.blockedBy.join(", ")],
+    ["Blocks", (issue.blocks ?? []).join(", ")],
     ["Branch", issue.branch],
     ["Assignee", issue.assignee],
     ["Due", issue.due],
@@ -633,29 +640,41 @@ async function check(args) {
   );
 }
 
-function labelOptions(args) {
-  const options = { id: null, addLabels: [], removeLabels: [] };
-  const flags = { "--add": "addLabels", "--remove": "removeLabels" };
+// An issue ID and the repeatable --add <value> and --remove <value> options.
+function addRemoveOptions(command, value, args) {
+  const options = { id: null, add: [], remove: [] };
+  const flags = { "--add": "add", "--remove": "remove" };
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
     if (flags[arg]) {
-      if (index + 1 >= args.length) throw new UsageError(`label: ${arg} needs a label name`);
+      if (index + 1 >= args.length) throw new UsageError(`${command}: ${arg} needs <${value}>`);
       options[flags[arg]].push(args[++index]);
-    } else if (arg.startsWith("-") || options.id) throw new UsageError(`label: unexpected ${arg}`);
+    } else if (arg.startsWith("-") || options.id) throw new UsageError(`${command}: unexpected ${arg}`);
     else options.id = arg;
   }
-  if (!options.id || !(options.addLabels.length || options.removeLabels.length)) {
-    throw new UsageError("label needs an issue ID and at least one --add <name> or --remove <name>");
-  }
+  if (!options.id || !(options.add.length || options.remove.length))
+    throw new UsageError(`${command} needs an issue ID and at least one --add <${value}> or --remove <${value}>`);
   return options;
 }
 
 async function label(args) {
-  const { id, addLabels, removeLabels } = labelOptions(args);
+  const { id, add: addLabels, remove: removeLabels } = addRemoveOptions("label", "name", args);
   const issue = await refusingChanges(async () =>
     changeIssueLabels(await currentTracker(), id, { addLabels, removeLabels }),
   );
   const changes = [...addLabels.map((name) => `added ${name}`), ...removeLabels.map((name) => `removed ${name}`)];
+  console.log(`${issue.id}: ${changes.join(", ")}`);
+}
+
+async function blockers(args) {
+  const { id, add: addBlockers, remove: removeBlockers } = addRemoveOptions("blockers", "id", args);
+  const issue = await refusingChanges(async () =>
+    changeIssueBlockers(await currentTracker(), id, { addBlockers, removeBlockers }),
+  );
+  const changes = [
+    ...addBlockers.map((blocker) => `added blocker ${blocker}`),
+    ...removeBlockers.map((blocker) => `removed blocker ${blocker}`),
+  ];
   console.log(`${issue.id}: ${changes.join(", ")}`);
 }
 
@@ -734,6 +753,7 @@ const COMMANDS = {
   edit,
   check,
   label,
+  blockers,
   create,
   comment,
 };

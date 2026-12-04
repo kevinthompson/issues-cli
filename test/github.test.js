@@ -283,3 +283,63 @@ describe("GitHub tracker creator", () => {
     assert.equal(issue.creatorAvatar, null);
   });
 });
+
+describe("GitHub tracker blockers", () => {
+  // REST IDs of the repository's issues by number; #9 is a pull request. #5 is blocked by #3.
+  const REST_IDS = { 3: "3003", 4: "4004", 5: "5005" };
+
+  // A tracker whose `gh` reads #5, blocking the open #6 and the closed #7, recording each dependency change.
+  async function trackerWith(t) {
+    const changes = [];
+    const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
+    const related = (number, state = "OPEN") => ({ number, state, repository: { nameWithOwner: REPO } });
+    stubHost(t, {
+      exec: async (command, args) => {
+        if (command === "git") return { code: 1, stdout: "", stderr: "" };
+        if (args[1] === "graphql") {
+          const node = { ...issueNode(5), blocking: { nodes: [related(6), related(7, "CLOSED")] } };
+          return ok(JSON.stringify({ data: { repository: { issue: node } } }));
+        }
+        if (args[1] === "-X") {
+          changes.push(args.slice(2));
+          return ok("");
+        }
+        if (args[1].includes("/dependencies/blocked_by")) return ok(`${REST_IDS[3]}\n`);
+        const number = /issues\/(\d+)$/.exec(args[1])?.[1];
+        if (number === "9") return ok("");
+        return REST_IDS[number] ? ok(`${REST_IDS[number]}\n`) : { code: 1, stdout: "", stderr: "Not Found (HTTP 404)" };
+      },
+    });
+    const tracker = await githubTracker({ root: "/repository", on: null }, { repo: REPO });
+    return { tracker, changes, issue: await tracker.get("#5") };
+  }
+
+  const blockedBy = `repos/${REPO}/issues/5/dependencies/blocked_by`;
+
+  test("get reads the open issues an issue blocks", async (t) => {
+    const { issue } = await trackerWith(t);
+    assert.deepEqual(issue.blocks, ["#6"]);
+  });
+
+  test("adds and removes issue dependencies by REST ID", async (t) => {
+    const { tracker, changes, issue } = await trackerWith(t);
+    await tracker.update(issue, { addBlockers: ["#4"], removeBlockers: ["3"] });
+    assert.deepEqual(changes, [
+      ["POST", blockedBy, "-F", "issue_id=4004"],
+      ["DELETE", `${blockedBy}/3003`],
+    ]);
+  });
+
+  test("refuses an issue it can't find or one that doesn't block it, changing nothing", async (t) => {
+    const { tracker, changes, issue } = await trackerWith(t);
+    await assert.rejects(
+      tracker.update(issue, { addBlockers: ["#4", "#9"], removeBlockers: ["#3"] }),
+      /owner\/name has no issue #9/,
+    );
+    await assert.rejects(
+      tracker.update(issue, { addBlockers: ["#3"], removeBlockers: ["#4"] }),
+      /#5 isn't blocked by #4/,
+    );
+    assert.deepEqual(changes, []);
+  });
+});

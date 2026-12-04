@@ -91,6 +91,17 @@ async function trackerWith(t, records, { installed = true, initialized = true, c
           ? ok(found)
           : { code: 1, stdout: "", stderr: "Error: no issues found matching the provided IDs\n" };
       }
+      if (subcommand === "dep" && rest[0] === "list") {
+        const [, id, direction] = rest;
+        const blockers = (each) =>
+          (each.dependencies ?? []).filter((dependency) => dependency.dependency_type === "blocks");
+        if (direction === "--direction=down") return ok(blockers(records.find((each) => each.id === id)));
+        return ok(
+          records
+            .filter((each) => blockers(each).some((dependency) => dependency.id === id))
+            .map((each) => blocking(each.id, each.status)),
+        );
+      }
       return ok({});
     },
   });
@@ -338,6 +349,46 @@ describe("Beads tracker", () => {
       trackerWith(t, [], { initialized: false }),
       (e) => /no Beads database/.test(e.message) && /bd init/.test(e.fix),
     );
+  });
+});
+
+describe("Beads tracker blockers", () => {
+  const depCommands = (commands) =>
+    commands.filter(({ args }) => args[0] === "dep" && args[1] !== "list").map(({ args }) => args.slice(0, -1));
+
+  test("reads the unfinished issues an issue blocks", async (t) => {
+    const { tracker } = await trackerWith(t, [
+      record("bd-1"),
+      record("bd-2", { dependencies: [blocking("bd-1")] }),
+      record("bd-3", { status: "closed", dependencies: [blocking("bd-1")] }),
+    ]);
+    assert.deepEqual((await tracker.get("bd-1")).blocks, ["bd-2"]);
+  });
+
+  test("adds and removes blocks dependencies, leaving the issue's others alone", async (t) => {
+    const records = [record("bd-1", { dependencies: [blocking("bd-2"), blocking("bd-4")] }), record("bd-2")];
+    records.push(record("bd-3"), record("bd-4"));
+    const { tracker, commands } = await trackerWith(t, records);
+    await tracker.update(await tracker.get("bd-1"), { addBlockers: ["bd-3"], removeBlockers: ["bd-2"] });
+    assert.deepEqual(depCommands(commands), [
+      ["dep", "add", "bd-1", "bd-3"],
+      ["dep", "remove", "bd-1", "bd-2"],
+    ]);
+  });
+
+  test("refuses an unknown issue or one that doesn't block it, changing nothing", async (t) => {
+    const records = [record("bd-1", { dependencies: [blocking("bd-2")] }), record("bd-2"), record("bd-3")];
+    const { tracker, commands } = await trackerWith(t, records);
+    const issue = await tracker.get("bd-1");
+    await assert.rejects(
+      tracker.update(issue, { addBlockers: ["bd-3", "bd-9"], removeBlockers: ["bd-2"] }),
+      /Beads has no issue bd-9/,
+    );
+    await assert.rejects(
+      tracker.update(issue, { addBlockers: ["bd-2"], removeBlockers: ["bd-3"] }),
+      /bd-1 isn't blocked by bd-3/,
+    );
+    assert.deepEqual(depCommands(commands), []);
   });
 });
 
