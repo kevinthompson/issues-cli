@@ -71,6 +71,12 @@ describe("GitHub", () => {
     );
     assert.deepEqual(changes, []);
   });
+
+  test("refuses a scope, having one list, creating nothing", async (t) => {
+    const { tracker, changes } = await trackerWith(t);
+    await assert.rejects(tracker.create({ ...NEW_ISSUE, scope: "project:x" }), /owner\/name has one list/);
+    assert.deepEqual(changes, []);
+  });
 });
 
 describe("Linear", () => {
@@ -108,12 +114,43 @@ describe("Linear", () => {
       else if (query.includes("issue(id")) data = { issue: variables.id === "WEB-1" ? blockerNode : null };
       else if (query.includes("viewer")) data = { viewer: { id: "user-me" } };
       else if (query.includes("{ team(id: $team) { id } }")) data = { team: { id: "team-uuid" } };
-      else data = { team: { name: "Web", projects: { nodes: [] } } };
+      else data = { team: { name: "Web", projects: { nodes: [PROJECT] } } };
       return { status: 200, ok: true, text: async () => JSON.stringify({ data }) };
     });
     const repository = createRepository(temporaryFolder(t), { name: "web-app" });
     return { tracker: await linearTracker({ root: repository, on: null }, { team: "WEB" }), mutations };
   }
+  // The team's one open project, with one milestone.
+  const PROJECT = {
+    id: "project-uuid",
+    name: "Checkout",
+    url: "https://linear.app/x/project/checkout",
+    priority: 0,
+    icon: null,
+    color: "#000000",
+    status: { name: "Started", type: "started" },
+    projectMilestones: { nodes: [{ id: "milestone-uuid", name: "Phase 1", sortOrder: 1 }] },
+  };
+
+  test("files the issue in a project's milestone by its scope ID", async (t) => {
+    const { tracker, mutations } = await trackerWith(t);
+    await tracker.create({ ...NEW_ISSUE, scope: "project:project-uuid:milestone-uuid" });
+    assert.equal(mutations[0].input.projectId, "project-uuid");
+    assert.equal(mutations[0].input.projectMilestoneId, "milestone-uuid");
+    await tracker.create({ ...NEW_ISSUE, scope: "project:project-uuid" });
+    assert.equal(mutations[1].input.projectId, "project-uuid");
+    assert.equal(mutations[1].input.projectMilestoneId, undefined);
+  });
+
+  test("refuses a scope that isn't one of the team's projects or milestones, creating nothing", async (t) => {
+    const { tracker, mutations } = await trackerWith(t);
+    for (const scope of ["team", "project:other-uuid"])
+      await assert.rejects(
+        tracker.create({ ...NEW_ISSUE, scope }),
+        new RegExp(`Linear team WEB has no project or milestone scope ${scope}`),
+      );
+    assert.deepEqual(mutations, []);
+  });
 
   test("creates the issue in the team with its labels and the person assigned, then relates its blockers", async (t) => {
     const { tracker, mutations } = await trackerWith(t);

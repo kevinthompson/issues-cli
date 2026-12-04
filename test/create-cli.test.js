@@ -97,6 +97,6 @@ test("--help lists create and its options", async (t) => {
   const result = await run(t, ["--help"]);
   assert.match(
     result.out,
-    /^ {2}create --title <title> --body-file <file> \[--label <name>\]\.\.\. \[--assign-me\] \[--blocked-by <id>\]\.\.\. \[--json\]$/m,
+    /^ {2}create --title <title> --body-file <file> \[--label <name>\]\.\.\. \[--assign-me\] \[--blocked-by <id>\]\.\.\. \[--scope <scope>\] \[--json\]$/m,
   );
 });

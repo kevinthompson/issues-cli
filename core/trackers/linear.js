@@ -783,7 +783,10 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
   }
 
   /** @param {import("./index.js").NewIssue} fields */
-  async function create({ title, body, labels: names = [], assignToMe = false, blockedBy = [] }) {
+  async function create({ title, body, labels: names = [], assignToMe = false, blockedBy = [], scope }) {
+    const destination = scope === undefined ? null : findScope(scopes, scope);
+    if (scope !== undefined && !destination?.project)
+      throw new Error(`Linear team ${repo.teamKey} has no project or milestone scope ${scope}`);
     const teamLabels = await labelsOf(repo.teamKey);
     refuseUnknownLabels(
       names,
@@ -800,6 +803,12 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
       labelIds: names.map((name) => teamLabels.find((label) => label.name === name).id),
     };
     if (assignToMe) input.assigneeId = (await linear(VIEWER, {})).viewer.id;
+    if (destination) {
+      // A project's scope ID is project:<project ID>, and a milestone's project:<project ID>:<milestone ID>.
+      const [, projectId, milestoneId] = destination.scope.id.split(":");
+      input.projectId = projectId;
+      if (milestoneId) input.projectMilestoneId = milestoneId;
+    }
     const { issue } = (await linear(CREATE, { input })).issueCreate;
     for (const blocker of blockers) await relateBlocker(issue.id, blocker);
     return { id: issue.identifier, url: issue.url };

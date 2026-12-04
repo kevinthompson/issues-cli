@@ -285,7 +285,8 @@ export async function beadsTracker({ root: projectRoot, on }) {
    * @param {import("./index.js").NewIssue} fields
    * @returns {Promise<import("./index.js").CreatedIssue>}
    */
-  async function create({ title, body, labels = [], blockedBy = [] }) {
+  async function create({ title, body, labels = [], blockedBy = [], scope }) {
+    if (scope !== undefined) throw new Error(`Beads files issues in no scope, so not in ${scope}`);
     const blockers = await Promise.all(blockedBy.map(get));
     const unknownBlockers = blockedBy.filter((_, index) => !blockers[index]);
     if (unknownBlockers.length) throw new Error(`Beads has no issue ${unknownBlockers.join(", ")}`);
