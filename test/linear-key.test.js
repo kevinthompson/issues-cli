@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, test } from "node:test";
-import { appHome } from "../cli/herdr.js";
-import { linearClient, linearKeyPath, saveLinearKey } from "../mod/trackers/linear.js";
-import { forgetLookups } from "../mod/lookups.js";
+import { appHome } from "../cli/node-host.js";
+import { linearClient, linearKeyPath, saveLinearKey } from "../core/trackers/linear.js";
+import { forgetLookups } from "../core/lookups.js";
 import { defaults, stubHerdr } from "./support/herdr.js";
 import { clearKeychain, keychainPassword, saveKeychainPassword } from "./support/keychain.js";
 

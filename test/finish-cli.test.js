@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import { defaults, stubHerdr } from "./support/herdr.js";
 import { commitFile, createRepository, git, temporaryFolder } from "./support/repository.js";
-import { forgetLookups } from "../mod/lookups.js";
-import { settingsPath } from "../mod/trackers/setting.js";
+import { forgetLookups } from "../core/lookups.js";
+import { settingsPath } from "../core/trackers/setting.js";
 import { main } from "../cli/main.js";
 
 const PULL_REQUEST_URL = "https://github.com/owner/name/pull/9";

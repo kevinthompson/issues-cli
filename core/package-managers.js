@@ -1,7 +1,7 @@
 // The package managers the person installs command-line tools with, so the fix for a missing tool names the
 // command they'd run: `devbox` when its global profile holds packages, and `brew` when Homebrew is installed.
-import { exec } from "herdr";
-/** @import { ExecResult } from "herdr" */
+import { exec } from "./host.js";
+/** @import { ExecResult } from "./host.js" */
 
 /** @param {ExecResult | null} result */
 const succeeded = (result) => result?.code === 0;

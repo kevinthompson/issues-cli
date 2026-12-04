@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 import { readSettings, removeSettingsFiles, writeSettings } from "./support/settings.js";
-import { forgetLookups } from "../mod/lookups.js";
-import { settingsPath } from "../mod/trackers/setting.js";
+import { forgetLookups } from "../core/lookups.js";
+import { settingsPath } from "../core/trackers/setting.js";
 import { main } from "../cli/main.js";
 
 const startingFolder = process.cwd();

@@ -153,7 +153,7 @@
  */
 
 /**
- * The project a panel shows: its root and, outside a git repository, `on` (location.js).
+ * The project a panel shows: its root and, outside a git repository, `on`.
  * @typedef {{ root: string, on?: string }} Project
  */
 

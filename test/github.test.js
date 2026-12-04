@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { stubHerdr } from "./support/herdr.js";
-import { githubTracker } from "../mod/trackers/github.js";
+import { githubTracker } from "../core/trackers/github.js";
 
 const REPO = "owner/name";
 const VIEWER = "me";

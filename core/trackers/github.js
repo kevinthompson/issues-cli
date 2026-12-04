@@ -6,8 +6,8 @@
 // any other way is canceled; an open issue with a linked pull request (one that closes it) is in review,
 // an assigned one is in progress, and the rest are todo. Labels never carry a status. GitHub has no priority
 // or backlog; blockers come from its issue dependencies.
-import { exec } from "herdr";
-import { mainCheckout } from "../location.js";
+import { exec } from "../host.js";
+import { mainCheckout } from "../repository.js";
 import { ghMissing, ghLoggedOut, ghFailed } from "./problems.js";
 import { refuseUnknownLabels } from "./labels.js";
 

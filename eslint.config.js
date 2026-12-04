@@ -12,8 +12,8 @@ const shellGlobals = {
 };
 
 export default [
-  { ignores: ["node_modules/", "mod/gpui-kit.d.ts", "claude-plugin/bin/"] },
+  { ignores: ["node_modules/", "mod/gpui-kit.d.ts", "mod/core.js", "mod/core.d.ts", "claude-plugin/bin/"] },
   js.configs.recommended,
   { files: ["**/*.js", "**/*.mjs", "bin/issues"], languageOptions: { sourceType: "module", globals: globals.node } },
-  { files: ["mod/**"], ignores: ["mod/trackers/**"], languageOptions: { globals: shellGlobals } },
+  { files: ["mod/**"], languageOptions: { globals: shellGlobals } },
 ];

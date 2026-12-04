@@ -1,8 +1,8 @@
-// Loaded with --import before every test file: points the mod's `herdr` imports at test/support/herdr.js,
-// which wraps the issues CLI's shim, and its `gpui-kit` and `gpui-base` imports at test/support/gpui.js, and
-// gives the process a temporary home so neither the tests nor the git they run read or write the person's home
-// folder, git configuration or ~/.config/herdr-app. A stand-in for
-// macOS's `security` comes first on the PATH, so nothing they run reads or writes the person's Keychain, and
+// Loaded with --import before every test file: points the mod's `herdr` imports at test/support/herdr.js, its
+// `gpui-kit` and `gpui-base` imports at test/support/gpui.js, and its bundle of core/ (mod/core.js) at core/'s own
+// modules, which run on the mod's host, so tests exercise the source rather than the last build. It gives the
+// process a temporary home so neither the tests nor the git they run read or write the person's home folder, git
+// configuration or ~/.config/herdr-app. A stand-in for macOS's `security` comes first on the PATH, so nothing they run reads or writes the person's Keychain, and
 // LINEAR_API_KEY is unset with /bin/sh as the login shell, so the person's Linear key never reaches a test.
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { registerHooks } from "node:module";
@@ -29,10 +29,17 @@ delete process.env.LINEAR_API_KEY;
 
 const herdrForTests = new URL("./herdr.js", import.meta.url).href;
 const gpuiForTests = new URL("./gpui.js", import.meta.url).href;
+const modCoreBundle = new URL("../../mod/core.js", import.meta.url).href;
+const coreSource = new URL("../../core/index.js", import.meta.url).href;
 registerHooks({
   resolve: (specifier, context, nextResolve) => {
     if (specifier === "herdr") return { url: herdrForTests, shortCircuit: true };
     if (specifier === "gpui-kit" || specifier === "gpui-base") return { url: gpuiForTests, shortCircuit: true };
-    return nextResolve(specifier, context);
+    const resolved = nextResolve(specifier, context);
+    return resolved.url === modCoreBundle ? { url: coreSource, shortCircuit: true } : resolved;
   },
 });
+
+const { setHost } = await import("../../core/host.js");
+const { herdrHost } = await import("../../mod/host.js");
+setHost(herdrHost);

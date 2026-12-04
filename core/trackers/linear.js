@@ -4,9 +4,9 @@
 // default. The team's issues waiting in triage, its other issues and its saved views are scopes, and its
 // open projects are scopes too, each narrowed further to one of its milestones. Scopes other than a view and triage add the issues
 // completed or merged most recently.
-import { appHome, exec, readTextFile, writeTextFile } from "herdr";
+import { appHome, exec, readTextFile, writeTextFile } from "../host.js";
 import { configFolder } from "../config-folder.js";
-import { mainCheckout } from "../location.js";
+import { mainCheckout } from "../repository.js";
 import { cachedLookup, forgetLookups } from "../lookups.js";
 import { STATUSES, STATUS_LABELS as ISSUE_STATUS_LABELS, priorityRank } from "../issue.js";
 import { refuseUnknownLabels } from "./labels.js";

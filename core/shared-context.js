@@ -9,7 +9,7 @@
 // - changed, the stamp panels watch for issues changed outside them.
 // source names the publisher, such as a panel in a terminal app, and is left out when the publisher names none.
 // It uses only the host's commands and text files, nothing particular to Herdr.
-import { exec, readTextFile, writeTextFile } from "herdr";
+import { exec, readTextFile, writeTextFile } from "./host.js";
 import { configFolder } from "./config-folder.js";
 import { fileKey } from "./file-key.js";
 import { findScope } from "./trackers/linear.js";

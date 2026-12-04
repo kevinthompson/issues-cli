@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { linearTracker } from "../mod/trackers/linear.js";
-import { forgetLookups } from "../mod/lookups.js";
+import { linearTracker } from "../core/trackers/linear.js";
+import { forgetLookups } from "../core/lookups.js";
 import { saveLinearKeyFile } from "./support/linear-key.js";
 import { temporaryFolder } from "./support/repository.js";
 

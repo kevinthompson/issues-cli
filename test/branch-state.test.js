@@ -4,9 +4,9 @@ import { dirname } from "node:path";
 import { describe, test } from "node:test";
 import { defaults, stubHerdr } from "./support/herdr.js";
 import { commitFile, createClonedRepository, createRepository, git, temporaryFolder } from "./support/repository.js";
-import { forgetLookups } from "../mod/lookups.js";
-import { settingsPath } from "../mod/trackers/setting.js";
-import { branchState, isMergedInto } from "../mod/worktree.js";
+import { forgetLookups } from "../core/lookups.js";
+import { settingsPath } from "../core/trackers/setting.js";
+import { branchState, isMergedInto } from "../core/worktree.js";
 
 describe("isMergedInto", () => {
   // A repository on `feature`, a branch off main with one commit, after main gained a commit of its own.

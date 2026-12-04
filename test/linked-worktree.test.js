@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { isLinkedWorktree } from "../mod/worktree.js";
+import { isLinkedWorktree } from "../core/worktree.js";
 import { createRepository, git, temporaryFolder } from "./support/repository.js";
 
 test("isLinkedWorktree is true in a linked worktree and false in the main checkout", async (t) => {

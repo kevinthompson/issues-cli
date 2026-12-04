@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { stubHerdr } from "./support/herdr.js";
-import { packageManagers } from "../mod/package-managers.js";
-import { bdMissing, ghMissing } from "../mod/trackers/problems.js";
+import { packageManagers } from "../core/package-managers.js";
+import { bdMissing, ghMissing } from "../core/trackers/problems.js";
 
 const DEVBOX_GLOBALS = "* git@latest - 2.55.0\n";
 

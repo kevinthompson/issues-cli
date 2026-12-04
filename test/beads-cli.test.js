@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import { defaults, stubHerdr } from "./support/herdr.js";
 import { createRepository, git, temporaryFolder } from "./support/repository.js";
-import { forgetLookups } from "../mod/lookups.js";
+import { forgetLookups } from "../core/lookups.js";
 import { main } from "../cli/main.js";
 
 beforeEach(() => forgetLookups());

@@ -33,9 +33,9 @@
 // tracker with saveTrackerChoice, its approval settings and pushAfterMerge with saveApprovalSettings, and its
 // worktreeSetup with saveRepositorySettings; it changes the top level with saveTopLevelSettings. `issues config`
 // (cli/config.js) saves through the same functions, and adds and removes views with saveView and removeView.
-import { appHome, exec, home, readTextFile, writeTextFile } from "herdr";
+import { appHome, exec, home, readTextFile, writeTextFile } from "../host.js";
 import { configFolder } from "../config-folder.js";
-import { mainCheckout } from "../location.js";
+import { mainCheckout } from "../repository.js";
 import { cachedLookup, forgetLookups } from "../lookups.js";
 import { githubRepository } from "./github.js";
 import { badApprovalSetting, badSetting, settingsUnreadable } from "./problems.js";
