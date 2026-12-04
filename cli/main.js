@@ -29,8 +29,9 @@ const USAGE = `Usage: issues <command> [options]
 
 Commands:
   tracker [--json]         Print the tracker the repository's issues live in: its kind, name, Linear team or GitHub repository
-  show <id> [--json]       Print an issue as the tracker reads it: title, status, labels, blockers, branch, pull requests
-                           and body; --json: the whole issue, with the bodyHash edit needs. Comments aren't included
+  show <id> [--json]       Print an issue as the tracker reads it: title, status, labels, blockers, branch, pull requests,
+                           body and comments (the first 100, oldest first); --json: the whole issue, with the
+                           bodyHash edit needs
   branch <id> [--json]     Print the branch an issue is worked on; refuse an issue an unfinished issue blocks
   setting <key>            Print one of the repository's settings, with its default applied: approval, onApproval,
                            waitForChecks, pushAfterMerge or worktreeFolder
@@ -180,8 +181,11 @@ function issueText(issue) {
     ["Updated", issue.updated],
   ];
   const lines = fields.filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`);
-  const text = [`${issue.id} ${issue.title}`, ...lines].join("\n");
-  return issue.body ? `${text}\n\n${issue.body}` : text;
+  const sections = [[`${issue.id} ${issue.title}`, ...lines].join("\n")];
+  if (issue.body) sections.push(issue.body);
+  for (const comment of issue.comments ?? [])
+    sections.push(`Comment by ${comment.author} on ${comment.created}:\n\n${comment.body}`);
+  return sections.join("\n\n");
 }
 
 async function show(args) {

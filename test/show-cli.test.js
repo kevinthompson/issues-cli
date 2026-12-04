@@ -48,15 +48,25 @@ const ISSUE_NODE = {
   },
 };
 
-// A repository tracked in GitHub Issues whose only issue is ISSUE_NODE; other programs, such as git, run.
-function githubRepository(t) {
+const COMMENTED_ISSUE_NODE = {
+  ...ISSUE_NODE,
+  comments: {
+    nodes: [
+      { author: { login: "first", avatarUrl: "" }, createdAt: "2026-01-03T00:00:00Z", body: "The first comment.\n" },
+      { author: null, createdAt: "2026-01-04T00:00:00Z", body: "The second comment." },
+    ],
+  },
+};
+
+// A repository tracked in GitHub Issues whose only issue is issueNode; other programs, such as git, run.
+function githubRepository(t, issueNode = ISSUE_NODE) {
   const repository = createRepository(temporaryFolder(t));
   mkdirSync(join(settingsPath(), ".."), { recursive: true });
   writeFileSync(settingsPath(), JSON.stringify({ repos: { [repository]: { tracker: "github", repo: REPO } } }));
   stubHost(t, {
     exec: async (command, args, options) => {
       if (command !== "gh") return defaults.exec(command, args, options);
-      const issue = args.includes(`number=${ISSUE_NODE.number}`) ? ISSUE_NODE : null;
+      const issue = args.includes(`number=${issueNode.number}`) ? issueNode : null;
       return { code: 0, stdout: JSON.stringify({ data: { repository: { issue } } }), stderr: "" };
     },
   });
@@ -91,6 +101,41 @@ test("show prints the issue as text", async (t) => {
       "",
       "The issue's body.",
     ].join("\n"),
+  );
+});
+
+test("show prints the comments after the body, oldest first", async (t) => {
+  githubRepository(t, COMMENTED_ISSUE_NODE);
+  const result = await show(t, ["#7"]);
+  assert.equal(result.code, 0, result.err);
+  assert.ok(
+    result.out.endsWith(
+      [
+        "The issue's body.",
+        "",
+        "Comment by first on 2026-01-03T00:00:00Z:",
+        "",
+        "The first comment.",
+        "",
+        "Comment by ghost on 2026-01-04T00:00:00Z:",
+        "",
+        "The second comment.",
+      ].join("\n"),
+    ),
+    result.out,
+  );
+});
+
+test("show --json includes the comments", async (t) => {
+  githubRepository(t, COMMENTED_ISSUE_NODE);
+  const result = await show(t, ["#7", "--json"]);
+  assert.equal(result.code, 0, result.err);
+  assert.deepEqual(
+    JSON.parse(result.out).comments.map(({ author, body }) => ({ author, body })),
+    [
+      { author: "first", body: "The first comment." },
+      { author: "ghost", body: "The second comment." },
+    ],
   );
 });
 
