@@ -4,7 +4,7 @@
 // an unknown issue, a status the tracker can't set, a body that changed since its caller read it or an unchecked item
 // number the body doesn't have; the tracker itself refuses an unknown label.
 import { createHash } from "node:crypto";
-import { announceIssueChange } from "../mod/changes.js";
+import { touchChangedStamp } from "../mod/shared-context.js";
 
 export class ChangeRefusal extends Error {}
 
@@ -17,7 +17,7 @@ async function changeIssue(tracker, id, change) {
   if (!tracker.writable) throw new ChangeRefusal(`${tracker.name} issues can't be changed here`);
   const issue = await tracker.get(id);
   if (!issue) throw new ChangeRefusal(`${id}: not found`);
-  if ((await change(issue)) !== UNCHANGED) await announceIssueChange();
+  if ((await change(issue)) !== UNCHANGED) await touchChangedStamp();
   return issue;
 }
 

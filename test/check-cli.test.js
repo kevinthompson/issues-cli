@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { defaults, stubHerdr } from "./support/herdr.js";
+import { defaults, stubHerdrCountingAnnouncements } from "./support/herdr.js";
 import { saveLinearKeyFile } from "./support/linear-key.js";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 import { forgetLookups } from "../mod/lookups.js";
@@ -39,11 +39,7 @@ const TRACKERS = {
     };
     const saved = [],
       counts = { announcements: 0 };
-    stubHerdr(t, {
-      setShared: () => {
-        counts.announcements++;
-        return null;
-      },
+    stubHerdrCountingAnnouncements(t, counts, {
       exec: async (command, args, options) => {
         if (command !== "bd") return defaults.exec(command, args, options);
         if (args[0] === "version") return { code: 0, stdout: "bd version 1.3.4\n", stderr: "" };
@@ -81,11 +77,7 @@ const TRACKERS = {
     };
     const saved = [],
       counts = { announcements: 0 };
-    stubHerdr(t, {
-      setShared: () => {
-        counts.announcements++;
-        return null;
-      },
+    stubHerdrCountingAnnouncements(t, counts, {
       exec: async (command, args, options) => {
         if (command !== "gh") return defaults.exec(command, args, options);
         if (args.includes("PATCH")) {
@@ -128,12 +120,7 @@ const TRACKERS = {
       else data = { team: { name: "Web", projects: { nodes: [] } } };
       return { status: 200, ok: true, text: async () => JSON.stringify({ data }) };
     });
-    stubHerdr(t, {
-      setShared: () => {
-        counts.announcements++;
-        return null;
-      },
-    });
+    stubHerdrCountingAnnouncements(t, counts, {});
     trackedRepository(t, { tracker: "linear", team: "WEB" });
     return { id: "WEB-1", saved, counts };
   },
