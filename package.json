@@ -1,6 +1,6 @@
 {
   "name": "issues-cli",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Work issues in Linear, GitHub Issues or Beads from the command line, with the rules the issues tools share.",
   "license": "MIT",
   "repository": "github:kevinthompson/issues-cli",
