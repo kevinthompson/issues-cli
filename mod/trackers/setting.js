@@ -25,7 +25,7 @@
 // worktreeFolder resolves it, ~/.local/share/issues/worktrees without either.
 // Keys it doesn't know, such as the retired workModel, workEffort and workPrompt, are ignored and kept when an entry
 // is saved. That includes the settings only the panel uses, such as close, pollSeconds and spaceName, which live in
-// the panel's own file (panel-settings.js).
+// the panel's own file (panel-settings.js); the panel moves any it finds here with heldSettings and removeSettings.
 // The file holds no secrets, so it can be shared between machines; Linear's API key stays in linear.json.
 // An earlier version kept the file in ~/.config/herdr-app, and the first read that finds it only there moves it.
 // Without an entry, a repository uses Linear. Only this computer's repositories have entries. The panel's setup
@@ -490,4 +490,51 @@ export async function saveTopLevelSettings(changes) {
   const text = `${JSON.stringify({ ...settings, ...(repos !== undefined && { repos }) }, null, 2)}\n`;
   await writeSettingsText(text, previous);
   forgetLookups();
+}
+
+/**
+ * @param {Record<string, unknown> | undefined} source
+ * @param {(key: string) => boolean} keep
+ */
+const keysWhere = (source, keep) => Object.fromEntries(Object.entries(source ?? {}).filter(([key]) => keep(key)));
+
+// The keys among `topLevelKeys` that issues.json's top level sets and among `entryKeys` that each entry sets, as
+// { topLevel, repos }, where repos holds only the entries that set one; null when it sets none. The panel moves
+// these to its own file (panel-settings.js).
+/**
+ * @param {string[]} topLevelKeys
+ * @param {string[]} entryKeys
+ * @returns {Promise<{ topLevel: Record<string, unknown>, repos: Record<string, Record<string, unknown>> } | null>}
+ */
+export async function heldSettings(topLevelKeys, entryKeys) {
+  const text = await readSettingsText();
+  if (text === null) return null;
+  const settings = parseSettings(text);
+  const topLevel = keysWhere(settings, (key) => topLevelKeys.includes(key));
+  const repos = Object.fromEntries(
+    Object.entries(settings.repos ?? {})
+      .map(([path, entry]) => [path, keysWhere(entry, (key) => entryKeys.includes(key))])
+      .filter(([, held]) => Object.keys(held).length > 0),
+  );
+  return Object.keys(topLevel).length > 0 || Object.keys(repos).length > 0 ? { topLevel, repos } : null;
+}
+
+// Removes `topLevelKeys` from issues.json's top level and `entryKeys` from every entry, keeping everything else.
+/**
+ * @param {string[]} topLevelKeys
+ * @param {string[]} entryKeys
+ */
+export async function removeSettings(topLevelKeys, entryKeys) {
+  const previous = await readSettingsText();
+  if (previous === null) return;
+  const { repos, ...rest } = parseSettings(previous);
+  const kept = {
+    ...keysWhere(rest, (key) => !topLevelKeys.includes(key)),
+    ...(repos !== undefined && {
+      repos: Object.fromEntries(
+        Object.entries(repos).map(([path, entry]) => [path, keysWhere(entry, (key) => !entryKeys.includes(key))]),
+      ),
+    }),
+  };
+  await writeSettingsText(`${JSON.stringify(kept, null, 2)}\n`, previous);
 }
