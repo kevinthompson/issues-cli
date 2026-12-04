@@ -11,6 +11,7 @@ import { isUnstarted, needsNewBranch, STATUSES } from "../mod/issue.js";
 import { checkMerge, finishVerifiedMerge, mergeIssue, MergeRefusal } from "../mod/merge.js";
 import { publishOpenIssue, publishScope, readSharedContext, touchChangedStamp } from "../mod/shared-context.js";
 import { openWorktree } from "./worktree.js";
+import { config, ConfigRefusal, ConfigUsageError } from "./config.js";
 import { finishedWork, finishInstructions } from "./finish.js";
 import {
   bodyHash,
@@ -32,6 +33,28 @@ Commands:
   branch <id> [--json]     Print the branch an issue is worked on; refuse an issue an unfinished issue blocks
   setting <key>            Print one of the repository's settings, with its default applied: approval, onApproval,
                            waitForChecks, pushAfterMerge or worktreeFolder
+  config [show] [--json]   Print the repository's settings in issues.json, each with where it comes from: the
+                           repository's entry, the top level or the default
+  config tracker (linear <team> | github [<owner/name>] | beads)
+                           Make the repository's issues come from a Linear team, by its key, GitHub Issues, origin's
+                           repository unless one is named, or the main checkout's Beads database, keeping its other
+                           settings
+  config set <key> <value> [--all]
+                           Set approval (ask or auto), onApproval (merge or pull-request), waitForChecks or
+                           pushAfterMerge (true or false), worktreeSetup (a command) or worktreeFolder (a folder) in
+                           the repository's entry, which needs a tracker first; --all: at the top level, for every
+                           repository without its own, except worktreeSetup
+  config clear <key> [--all]
+                           Remove one of set's keys from the repository's entry, or the top level with --all, so the
+                           top level's value or the default applies
+  config views [--json]    Print the saved Linear views the panel offers beside the team's lists: each name and URL
+  config view add <name> <url>
+                           Save a Linear view, https://linear.app/<workspace>/view/<view>, under a name, replacing a
+                           view by that name and renaming one with that URL
+  config view remove <name>
+                           Remove a saved Linear view
+                           Each config change refuses, changing nothing, a value issues.json doesn't take, and views
+                           refuse a repository whose tracker isn't Linear
   auth <tracker>           Check the credentials a tracker needs are present: linear (an API key), github (gh logged in)
                            or beads (bd installed and a database in the main checkout); print the fix when they aren't
   auth beads --init        Make the main checkout's Beads database when it has none, as the panel's setup view does,
@@ -197,6 +220,17 @@ async function setting([key]) {
     );
   const value = (await settings(await currentProject()))[key];
   if (value !== "") console.log(value);
+}
+
+async function configCommand(args) {
+  try {
+    const output = await config(await currentProject(), args);
+    if (output) console.log(output);
+  } catch (error) {
+    if (error instanceof ConfigRefusal) throw new Refusal(error.message);
+    if (error instanceof ConfigUsageError) throw new UsageError(error.message);
+    throw error;
+  }
 }
 
 function finishOptions(args) {
@@ -586,6 +620,7 @@ const COMMANDS = {
   show,
   branch,
   setting,
+  config: configCommand,
   auth,
   context,
   scopes,

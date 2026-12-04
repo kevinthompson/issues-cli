@@ -1,4 +1,4 @@
-// Each repository's choice of tracker, in ~/.config/issues/issues.json, which /issues:config writes. Repositories
+// Each repository's choice of tracker, in ~/.config/issues/issues.json, which `issues config` and the panel write. Repositories
 // are keyed by their main checkout's path, ~ for the home folder, so worktrees share their repository's choice:
 // { "approval": "auto",                                             what every repository without its own uses
 //   "repos": {
@@ -31,7 +31,8 @@
 // Without an entry, a repository uses Linear. Only this computer's repositories have entries. The panel's setup
 // view (setup.js) writes an entry too, with saveSetupChoices, and its settings view (settings.js) changes an entry's
 // tracker with saveTrackerChoice, its approval settings and pushAfterMerge with saveApprovalSettings, and its
-// worktreeSetup with saveRepositorySettings; it changes the top level with saveTopLevelSettings.
+// worktreeSetup with saveRepositorySettings; it changes the top level with saveTopLevelSettings. `issues config`
+// (cli/config.js) saves through the same functions, and adds and removes views with saveView and removeView.
 import { appHome, exec, home, readTextFile, writeTextFile } from "herdr";
 import { configFolder } from "../config-folder.js";
 import { mainCheckout } from "../location.js";
@@ -415,7 +416,7 @@ export async function saveApprovalSettings(
   });
 }
 
-export const REPOSITORY_KEYS = ["worktreeSetup"];
+export const REPOSITORY_KEYS = ["worktreeSetup", "worktreeFolder"];
 
 // The entry's own worktreeSetup, null where unset or blank.
 /**
@@ -431,12 +432,12 @@ export async function repositorySettings(project) {
  */
 function checkRepositoryChanges(changes) {
   for (const [key, value] of Object.entries(changes)) {
-    if (!REPOSITORY_KEYS.includes(key)) throw badSetting(`${key} isn't a worktree setup setting`);
+    if (!REPOSITORY_KEYS.includes(key)) throw badSetting(`${key} isn't a worktree setting`);
     if (value != null && typeof value !== "string") throw badSetting(`${key} must be text`);
   }
 }
 
-// Sets the settings in `changes`, { worktreeSetup }, in the existing entry of the repository whose main checkout is
+// Sets the settings in `changes`, { worktreeSetup, worktreeFolder }, in the existing entry of the repository whose main checkout is
 // `main`. A null or blank value removes the key. It changes no other key, and writes nothing for a value
 // trackerSetting would refuse or a repository without an entry.
 /**
@@ -459,7 +460,61 @@ export async function saveRepositorySettings(main, changes) {
   });
 }
 
-export const TOP_LEVEL_KEYS = APPROVAL_QUESTION_KEYS;
+const LINEAR_VIEW_URL = /^https:\/\/linear\.app\/[^/]+\/view\/[^/?#]+/;
+
+// The views of `entry`, which must be a Linear repository's, for adding or removing one.
+/**
+ * @param {Setting | null} entry
+ */
+export function linearViews(entry) {
+  if (!entry) throw badSetting("This repository has no entry in issues.json, so choose its tracker first");
+  if (entry.tracker !== "linear")
+    throw badSetting(`Saved views are Linear's, and this repository's issues are in ${entry.tracker}`);
+  return entry.views ?? {};
+}
+
+// Adds the saved Linear view at `url` to the existing entry of the repository whose main checkout is `main`, under
+// `name`, replacing a view with that name and renaming one with that URL. It writes nothing for a repository whose
+// tracker isn't Linear or a URL that isn't a Linear view's.
+/**
+ * @param {string} main
+ * @param {string} name
+ * @param {string} url
+ */
+export async function saveView(main, name, url) {
+  const viewName = name.trim();
+  if (!viewName) throw badSetting("A view needs a name");
+  if (!LINEAR_VIEW_URL.test(url))
+    throw badSetting(
+      "A view's URL is a https://linear.app/<workspace>/view/<view> link: open the view in Linear and copy its link from the address bar",
+    );
+  await changeEntry(main, (entry) => {
+    const others = Object.entries(linearViews(entry)).filter(([key, value]) => key !== viewName && value !== url);
+    return { ...entry, views: Object.fromEntries([...others, [viewName, url]]) };
+  });
+}
+
+// Removes the saved view named `name` from the entry of the repository whose main checkout is `main`, and views
+// with it when it ends up empty. It writes nothing when the entry has no view by that name.
+/**
+ * @param {string} main
+ * @param {string} name
+ */
+export async function removeView(main, name) {
+  await changeEntry(main, (entry) => {
+    const views = linearViews(entry);
+    if (!Object.hasOwn(views, name)) {
+      const names = Object.keys(views);
+      throw badSetting(
+        `This repository has no view named ${name}; ${names.length ? `its views are ${names.join(", ")}` : "it has none"}`,
+      );
+    }
+    const kept = Object.fromEntries(Object.entries(views).filter(([key]) => key !== name));
+    return withValues(/** @type {Setting} */ (entry), { views: Object.keys(kept).length ? kept : null });
+  });
+}
+
+export const TOP_LEVEL_KEYS = [...APPROVAL_QUESTION_KEYS, "worktreeFolder"];
 
 // Sets the settings in `changes`, any of TOP_LEVEL_KEYS, at the top level of issues.json, creating the file if
 // needed. Text is trimmed, and a null or blank value removes the key, so each repository's own value or the
