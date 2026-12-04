@@ -319,6 +319,20 @@ export async function saveLinearKey(apiKey) {
   forgetLookups();
 }
 
+// Linear's largest page, which holds every team a workspace has.
+const TEAMS = "query { teams(first: 250) { nodes { key name } } }";
+
+// The teams the person's API key can see, by name: [{ key, name }]. Without a usable key it throws the key's
+// SetupProblem.
+/** @returns {Promise<{ key: string, name: string }[]>} */
+export async function linearTeams() {
+  const linear = await linearClient();
+  const answer = await linear(TEAMS);
+  return /** @type {{ key: string, name: string }[]} */ (answer.teams.nodes)
+    .map(({ key, name }) => ({ key, name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 // Projects in the scope menu, by status: in progress, then planned, paused and backlog. Within a status, by
 // priority (urgent first, "None" last).
 const PROJECT_STATUS_ORDER = ["started", "planned", "paused", "backlog"];
