@@ -29,11 +29,11 @@ export const STATUS_LABELS = {
 };
 export const PRIORITIES = ["None", "Urgent", "High", "Medium", "Low"];
 
-// Work starts only on issues nobody has picked up yet, and waits while any of their blockers is unfinished.
-const STARTABLE_STATUSES = ["backlog", "todo"];
+// Triaged issues nobody has picked up yet, which the Blocked group gathers while a blocker is unfinished.
+const TRIAGED_UNSTARTED_STATUSES = ["backlog", "todo"];
 const FINISHED = ["done", "canceled"];
 /** @param {Issue} issue */
-const isStartable = (issue) => STARTABLE_STATUSES.includes(issue.status);
+const isTriagedUnstarted = (issue) => TRIAGED_UNSTARTED_STATUSES.includes(issue.status);
 /**
  * @param {Issue} issue
  * @param {Set<string>} done
@@ -58,7 +58,7 @@ const GROUPS = [
     label: "Blocked",
     collapsed: true,
     loads: "backlog",
-    has: (issue, done) => isStartable(issue) && !isUnblocked(issue, done),
+    has: (issue, done) => isTriagedUnstarted(issue) && !isUnblocked(issue, done),
   },
   {
     id: "backlog",
@@ -249,21 +249,22 @@ export const isUnstarted = (issue) => UNSTARTED_STATUSES.includes(issue.status);
 /** @param {Issue} issue */
 export const needsNewBranch = (issue) => isUnstarted(issue) && !hasPullRequestOnBranch(issue);
 
+// Work starts on any issue nobody has picked up yet, triage included, once all its blockers are finished.
 /**
  * @param {Issue} issue
  * @param {Issue[]} issues
  */
 export function canStartWork(issue, issues) {
-  return isStartable(issue) && unfinishedBlockers(issue, issues).length === 0;
+  return isUnstarted(issue) && unfinishedBlockers(issue, issues).length === 0;
 }
 
-// The unfinished blockers that keep an issue in the Blocked group: none once work could have started.
+// The unfinished blockers that keep an unstarted issue from starting: none once work has started.
 /**
  * @param {Issue} issue
  * @param {Issue[]} issues
  */
 export function holdingBlockers(issue, issues) {
-  return isStartable(issue) ? unfinishedBlockers(issue, issues) : [];
+  return isUnstarted(issue) ? unfinishedBlockers(issue, issues) : [];
 }
 
 // The IDs of the issues that name this one in their blocked_by, in number order.
