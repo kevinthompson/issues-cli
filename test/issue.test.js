@@ -102,6 +102,16 @@ describe("canStartWork", () => {
     assert.equal(canStartWork(issues[1], issues), true);
   });
 
+  test("allows an issue still in triage", () => {
+    const issues = [issue("#1", "triage")];
+    assert.equal(canStartWork(issues[0], issues), true);
+  });
+
+  test("refuses an issue in triage with an unfinished blocker", () => {
+    const issues = [issue("#1", "todo"), issue("#2", "triage", { blockedBy: ["#1"] })];
+    assert.equal(canStartWork(issues[1], issues), false);
+  });
+
   test("refuses an issue with an unfinished blocker", () => {
     const issues = [issue("#1", "in-review"), issue("#2", "backlog", { blockedBy: ["#1"] })];
     assert.equal(canStartWork(issues[1], issues), false);
