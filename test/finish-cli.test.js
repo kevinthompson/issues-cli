@@ -128,6 +128,14 @@ test("finish with onApproval pull-request accepts a branch merged into main with
   assert.match(out, /Merged into main; nothing is uncommitted\./);
 });
 
+test("finish with onApproval pull-request accepts a pull request merged on GitHub but not into the local main", async (t) => {
+  const worktree = inWorktree(t, { onApproval: "pull-request" }, { merged: false });
+  stubTools(t, { pullRequest: { ...openPullRequest(worktree), state: "MERGED" } });
+  const { code, out } = await run(t, ["finish", "#72"]);
+  assert.equal(code, 0);
+  assert.ok(out.includes(`Merged into main through ${PULL_REQUEST_URL}; nothing is uncommitted.`));
+});
+
 test("finish with onApproval pull-request refuses a branch without a pull request", async (t) => {
   inWorktree(t, { onApproval: "pull-request" }, { merged: false });
   stubTools(t);
