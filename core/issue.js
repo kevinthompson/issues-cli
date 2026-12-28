@@ -54,18 +54,18 @@ const GROUPS = [
     has: (issue, done) => issue.status === "todo" && isUnblocked(issue, done),
   },
   {
-    id: "blocked",
-    label: "Blocked",
-    collapsed: true,
-    loads: "backlog",
-    has: (issue, done) => isTriagedUnstarted(issue) && !isUnblocked(issue, done),
-  },
-  {
     id: "backlog",
     label: "Backlog",
     collapsed: true,
     loads: "backlog",
     has: (issue, done) => issue.status === "backlog" && isUnblocked(issue, done),
+  },
+  {
+    id: "blocked",
+    label: "Blocked",
+    collapsed: true,
+    loads: "backlog",
+    has: (issue, done) => isTriagedUnstarted(issue) && !isUnblocked(issue, done),
   },
   { id: "unknown", label: "Unknown status", has: (issue) => !STATUSES.includes(issue.status) },
   {
