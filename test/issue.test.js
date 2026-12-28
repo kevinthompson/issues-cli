@@ -53,6 +53,35 @@ describe("groupIssues", () => {
     assert.equal(groups.find((group) => group.id === "todo").unloaded, undefined);
   });
 
+  test("lists every group in order, with Blocked after Backlog", () => {
+    const issues = [
+      issue("#1", "canceled"),
+      issue("#2", "done"),
+      issue("#3", "started"),
+      issue("#4", "todo", { blockedBy: ["#8"] }),
+      issue("#5", "backlog", { blockedBy: ["#8"] }),
+      issue("#6", "backlog"),
+      issue("#7", "todo"),
+      issue("#8", "in-progress"),
+      issue("#9", "in-review"),
+      issue("#10", "triage"),
+    ];
+    assert.deepEqual(
+      groupIssues(issues).map((group) => [group.label, group.issues.map((each) => each.id)]),
+      [
+        ["Triage", ["#10"]],
+        ["In review", ["#9"]],
+        ["In progress", ["#8"]],
+        ["Todo", ["#7"]],
+        ["Backlog", ["#6"]],
+        ["Blocked", ["#4", "#5"]],
+        ["Unknown status", ["#3"]],
+        ["Done", ["#2"]],
+        ["Canceled", ["#1"]],
+      ],
+    );
+  });
+
   test("keeps Todo when empty", () => {
     assert.deepEqual(groupIds(groupIssues([])), { todo: [] });
   });
@@ -175,7 +204,7 @@ describe("stripBadges", () => {
     );
   });
 
-  test("includes Blocked, Backlog, Unknown status, Done and Canceled", () => {
+  test("includes Backlog, Blocked, Unknown status, Done and Canceled", () => {
     const groups = groupIssues([
       issue("#1", "in-progress"),
       issue("#2", "todo", { blockedBy: ["#1"] }),
@@ -186,7 +215,7 @@ describe("stripBadges", () => {
     ]);
     assert.deepEqual(
       stripBadges(groups).map((badge) => badge.id),
-      ["in-progress", "todo", "blocked", "backlog", "unknown", "done", "canceled"],
+      ["in-progress", "todo", "backlog", "blocked", "unknown", "done", "canceled"],
     );
   });
 
