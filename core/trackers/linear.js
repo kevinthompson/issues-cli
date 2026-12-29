@@ -176,6 +176,8 @@ const CREATE_COMMENT = `mutation($input: CommentCreateInput!) { commentCreate(in
 // A label in a label group is named after its group too, since names repeat across groups: "cloud-agent > one-shot".
 /** @param {LinearLabel} label */
 const labelName = (label) => (label.parent ? `${label.parent.name} > ${label.name}` : label.name);
+/** @param {LinearLabel} label */
+const labelPartsOf = (label) => (label.parent ? { group: label.parent.name, value: label.name } : null);
 
 // Linear's workflow state types, as STATUSES (issue.js). Started states split in three: one named for
 // review is In review, one named Merged is Done, and the rest are In progress.
@@ -488,9 +490,7 @@ function toIssue(node, repoName, kept) {
     labels: node.labels.nodes.map(labelName),
     labelColors: Object.fromEntries(node.labels.nodes.map((label) => [labelName(label), label.color])),
     labelParts: Object.fromEntries(
-      node.labels.nodes
-        .filter((label) => label.parent)
-        .map((label) => [labelName(label), { group: label.parent.name, value: label.name }]),
+      node.labels.nodes.filter((label) => label.parent).map((label) => [labelName(label), labelPartsOf(label)]),
     ),
     project: node.project ? { id: node.project.id, name: node.project.name, color: node.project.color } : null,
     // Linear keeps finished blockers as relations; only the unfinished ones still block.
@@ -721,8 +721,8 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
     return node ? (await toIssues([node]))[0] : null;
   }
 
-  // The labels an issue in the team, by its key or ID, can take: { id, name }. Label groups can't be applied.
-  /** @type {Map<string, Promise<{ id: string, name: string }[]>>} */
+  // The labels an issue in the team, by its key or ID, can take: { id, name, parts }, parts being null outside a group. Label groups can't be applied.
+  /** @type {Map<string, Promise<{ id: string, name: string, parts: import("./index.js").LabelParts | null }[]>>} */
   const labelsByTeam = new Map();
   /** @param {string} team */
   function labelsOf(team) {
@@ -732,7 +732,9 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
         { team },
         (data) => /** @type {Connection<LinearLabelNode>} */ (data.team.labels),
       ).then((nodes) =>
-        nodes.filter((label) => !label.isGroup).map((label) => ({ id: label.id, name: labelName(label) })),
+        nodes
+          .filter((label) => !label.isGroup)
+          .map((label) => ({ id: label.id, name: labelName(label), parts: labelPartsOf(label) })),
       );
       labels.catch(() => labelsByTeam.delete(team));
       labelsByTeam.set(team, labels);
@@ -741,6 +743,7 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
   }
 
   // Adds and removes labels one at a time, which leaves the issue's other labels alone, once every name is known.
+  // Removing comes first, since an issue can have only one label from a group.
   /**
    * @param {Issue} issue
    * @param {string[]} addLabels
@@ -755,8 +758,8 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
     );
     /** @param {string} name */
     const labelId = (name) => labels.find((label) => label.name === name).id;
-    for (const name of addLabels) await linear(ADD_LABEL, { id: issue.linearId, labelId: labelId(name) });
     for (const name of removeLabels) await linear(REMOVE_LABEL, { id: issue.linearId, labelId: labelId(name) });
+    for (const name of addLabels) await linear(ADD_LABEL, { id: issue.linearId, labelId: labelId(name) });
   }
 
   // The issues by `ids`, refused when Linear can't find one.
@@ -869,8 +872,12 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
     deferred: (scopeId) => deferredGroups((findScope(scopes, scopeId)?.scope ?? scopes[0]).id),
     get,
     search,
-    async labels() {
-      return (await labelsOf(repo.teamKey)).map((label) => label.name);
+    async labels(issue) {
+      return (await labelsOf(issue?.teamId ?? repo.teamKey)).map((label) => label.name);
+    },
+    async labelParts(issue) {
+      const grouped = (await labelsOf(issue.teamId)).filter((label) => label.parts);
+      return Object.fromEntries(grouped.map((label) => [label.name, label.parts]));
     },
     async viewerId() {
       return (await linear(VIEWER, {})).viewer.id;
