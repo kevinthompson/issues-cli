@@ -1,23 +1,34 @@
 // Draws the panel's state as exactly `rows` lines, each { text, target }, target being what a click on it acts on.
 import { homedir } from "node:os";
-import { PRIORITIES, STATUS_LABELS } from "../../core/issue.js";
+import { stripVTControlCharacters } from "node:util";
+import { PRIORITIES, STATUS_LABELS, waitingIssues } from "../../core/issue.js";
 import { listedGroups, shownLeftovers } from "./groups.js";
 import { setupOptions, trackerName } from "./setup.js";
 import { clean, truncate, width, wrap } from "./text.js";
 
-const style = (code) => (text) => `\x1b[${code}m${text}\x1b[0m`;
+const RESET = "\x1b[0m";
+const style = (code) => (text) => `\x1b[${code}m${text}${RESET}`;
 const bold = style("1");
 const dim = style("2");
 const red = style("31");
 const green = style("32");
 const yellow = style("33");
+const blue = style("34");
+const magenta = style("35");
 const cyan = style("36");
-const inverse = style("7");
+
+const UNDERLINED = "4";
+const INVERSE = "7";
+const inverse = style(INVERSE);
 
 const ACTIVITY_COLORS = { working: green, waiting: yellow };
-const SELECTED_ACTIVITY_COLORS = { working: style("7;32"), waiting: style("7;33") };
+const LIST_INDENT = 2;
+const TEXT_INDENT = 4;
+const MIN_ID_COLUMNS = 6;
+const MIN_TEXT_COLUMNS = 2;
 const MAX_TITLE_LINES = 2;
 const MAX_PROBLEM_LINES = 2;
+const MAX_BLOCKING_LINES = 2;
 const HINT_GAP = 2;
 const MIN_VALUE_COLUMNS = 2;
 const HEADING = /^#{1,6} /;
@@ -27,41 +38,98 @@ const OPENING_FENCE = /^ *(?:(?:[-*+]|\d+[.)]) +)?(`{3,}(?!.*`)|~{3,})/;
 
 const priorityLabel = ({ priority }) => (priority ? PRIORITIES[priority] : "");
 
+const normal = (text) => text;
+const STATUS_ICONS = {
+  triage: { icon: "◇", color: magenta },
+  backlog: { icon: "◌", color: dim },
+  todo: { icon: "○", color: cyan },
+  "in-progress": { icon: "◐", color: yellow },
+  "in-review": { icon: "◕", color: green },
+  blocked: { icon: "⊘", color: red },
+  done: { icon: "✓", color: blue },
+  canceled: { icon: "✕", color: dim },
+};
+const GROUP_ICON_STATUSES = { leftovers: "done" };
+const UNKNOWN_STATUS_ICON = { icon: "?", color: red };
+const statusIcon = (status) => STATUS_ICONS[status] ?? UNKNOWN_STATUS_ICON;
+
+const PRIORITY_BARS = "▂▄▆█";
+const PRIORITY_COLORS = { 1: red, 2: yellow };
+const priorityBars = ({ priority }) => (priority ? PRIORITY_BARS.slice(0, PRIORITIES.length - priority) : "");
+
 const line = (text = "", target = null) => ({ text, target });
 const rule = (columns) => line(dim("─".repeat(columns)));
 const message = (text, columns) => wrap(text, columns).map((each) => line(dim(each)));
-const padded = (text, columns) => text + " ".repeat(Math.max(0, columns - width(text)));
+const padded = (text, columns) => text + " ".repeat(Math.max(0, columns - width(stripVTControlCharacters(text))));
 const selectedLine = (text, columns, target) => line(inverse(padded(text, columns)), target);
 
 const activityLabel = (activity) => `● ${activity}`;
 
-function factsLine(issue, activity, selected, columns) {
-  const id = ` ${clean(issue.id)}`;
-  const label = activity && activityLabel(activity);
-  const details = [priorityLabel(issue), ...issue.labels.map(clean)];
-  const facts = truncate([id, label, ...details].filter(Boolean).join(" · "), columns);
-  const text = selected ? padded(facts, columns) : facts;
-  const color = selected ? inverse : cyan;
-  if (!activity) return color(text);
-  const labelStart = `${id} · `.length;
-  const labelEnd = labelStart + label.length;
-  const labelColor = selected ? SELECTED_ACTIVITY_COLORS[activity] : ACTIVITY_COLORS[activity];
-  return [
-    [color, text.slice(0, labelStart)],
-    [labelColor, text.slice(labelStart, labelEnd)],
-    [color, text.slice(labelEnd)],
-  ]
-    .map(([colorPart, part]) => part && colorPart(part))
+// A row across the pane whose attributes last through the colors inside `text`.
+const filledRow = (codes, text, columns) =>
+  `\x1b[${codes}m${padded(text, columns).replaceAll(RESET, `${RESET}\x1b[${codes}m`)}${RESET}`;
+
+// Draws [color, text] parts one after another, cutting off what doesn't fit in `columns`.
+function drawParts(parts, columns) {
+  let room = columns;
+  return parts
+    .map(([color, text]) => {
+      const shown = truncate(text, room);
+      room -= width(shown);
+      return shown && color(shown);
+    })
     .join("");
 }
 
-function issueLines(issue, activity, problems, selected, columns) {
-  const target = { issueId: issue.id };
-  const facts = line(factsLine(issue, activity, selected, columns), target);
-  const title = wrap(clean(issue.title), columns - 3, MAX_TITLE_LINES).map((text) => `   ${text}`);
-  const reasons = wrap(clean(problems.join(" ")), columns - 3, MAX_PROBLEM_LINES).map((text) => `   ${text}`);
-  const drawn = (color) => (text) => (selected ? selectedLine(text, columns, target) : line(color(text), target));
-  return [facts, ...title.map(drawn((text) => text)), ...reasons.map(drawn(yellow))];
+function groupHeading({ id, label, issues }, columns) {
+  const start = `${" ".repeat(LIST_INDENT)}${statusIcon(GROUP_ICON_STATUSES[id] ?? id).icon} `;
+  const count = `  ${issues.length}`;
+  const name = truncate(label, columns - width(start) - width(count));
+  const heading = [
+    [bold, `${start}${name}`],
+    [dim, count],
+  ];
+  return line(filledRow(UNDERLINED, drawParts(heading, columns), columns));
+}
+
+// The labels give way first, then the ID, then the agent's word, so that its dot always shows.
+function factsLine(issue, activity, columns) {
+  const { icon, color } = statusIcon(issue.status);
+  const bars = priorityBars(issue);
+  const barsColumns = bars && width(bars) + 1;
+  const roomBeside = (agent) => columns - (agent && width(agent) + 1);
+  const idRoom = (agent) => roomBeside(agent) - TEXT_INDENT - barsColumns;
+  let agent = activity ? activityLabel(activity) : "";
+  if (agent && idRoom(agent) < MIN_ID_COLUMNS) agent = "●";
+  const room = roomBeside(agent);
+  const facts = [
+    [normal, " ".repeat(LIST_INDENT)],
+    [color, icon],
+    [normal, " "],
+    [blue, truncate(clean(issue.id), idRoom(agent))],
+    ...(bars
+      ? [
+          [normal, " "],
+          [PRIORITY_COLORS[issue.priority] ?? normal, bars],
+        ]
+      : []),
+    ...(issue.labels.length ? [[dim, ` ${issue.labels.map(clean).join(" · ")}`]] : []),
+  ];
+  const text = drawParts(facts, room);
+  return agent ? `${padded(text, room)} ${ACTIVITY_COLORS[activity](agent)}` : text;
+}
+
+function issueLines(issue, { issues, activity, problems, selected }, columns) {
+  const indent = Math.max(0, Math.min(TEXT_INDENT, columns - MIN_TEXT_COLUMNS));
+  const blocking = waitingIssues(issue, issues).map(clean).join(", ");
+  const indented = (text, maxLines, color) =>
+    wrap(text, columns - indent, maxLines).map((each) => `${" ".repeat(indent)}${color(each)}`);
+  return [
+    factsLine(issue, activity, columns),
+    ...indented(clean(issue.title), MAX_TITLE_LINES, normal),
+    ...(blocking ? indented(`Blocking ${blocking}`, MAX_BLOCKING_LINES, dim) : []),
+    ...indented(clean(problems.join(" ")), MAX_PROBLEM_LINES, yellow),
+  ].map((text) => line(selected ? filledRow(INVERSE, text, columns) : text, { issueId: issue.id }));
 }
 
 function listContent(state, columns) {
@@ -71,11 +139,13 @@ function listContent(state, columns) {
   let focus = [0, 0];
   for (const group of listedGroups(state)) {
     if (lines.length) lines.push(line());
-    lines.push(line(bold(truncate(`${group.label} (${group.issues.length})`, columns))));
+    lines.push(groupHeading(group, columns));
     for (const issue of group.issues) {
       const activity = agents.get(issue.branch)?.activity;
-      const rows = issueLines(issue, activity, problemsById.get(issue.id) ?? [], issue.id === selectedId, columns);
-      if (issue.id === selectedId) focus = [lines.length, lines.length + rows.length];
+      const problems = problemsById.get(issue.id) ?? [];
+      const selected = issue.id === selectedId;
+      const rows = issueLines(issue, { issues, activity, problems, selected }, columns);
+      if (selected) focus = [lines.length, lines.length + rows.length];
       lines.push(...rows);
     }
   }

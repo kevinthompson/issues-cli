@@ -200,7 +200,7 @@ test("clicking an issue opens it, and escape returns to the list", async () => {
   await panel.click(row);
   assert.match(screen(), /Body of #2/);
   await panel.press("escape");
-  assert.match(screen(), /Todo \(2\)/);
+  assert.match(screen(), /○ Todo {2}2/);
 });
 
 test("the panel follows the focused terminal to another repository", async () => {
@@ -330,10 +330,10 @@ test("an agent's activity follows its session without reloading the issues", asy
   const withBranch = issue("#1", { branch: "1-search" });
   const tracker = { listIssues: async () => (lists++, [withBranch]), showIssue: async () => withBranch };
   const { panel, screen } = await openPanel({ tracker, agents: { agentsByBranch: async () => agents } });
-  assert.match(screen(), /#1 · ● working/);
+  assert.match(screen(), /#1 +● working$/m);
   agents = agentOn({ activity: "waiting" });
   await panel.tick();
-  assert.match(screen(), /#1 · ● waiting/);
+  assert.match(screen(), /#1 +● waiting$/m);
   assert.equal(lists, 1);
   await panel.press("enter");
   assert.match(screen(), /^● waiting$/m);
@@ -493,7 +493,7 @@ async function openPanelWithLeftover({ found = leftover(), result, tracker, ...o
 
 test("cleaning up a finished issue names everything it removes, asks first, and drops the issue", async () => {
   const { panel, cleanups, screen } = await openPanelWithLeftover();
-  assert.match(screen(), /Todo \(2\)[^]*Finished, with a worktree \(1\)\n #9/);
+  assert.match(screen(), /Todo {2}2[^]*Finished, with a worktree {2}1 *\n {2}✓ #9/);
   assert.doesNotMatch(screen(), /clean up/);
   await panel.press("c");
   assert.equal(panel.state.confirm, null);

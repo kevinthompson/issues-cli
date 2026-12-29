@@ -93,7 +93,7 @@ export async function runTui({ folder = process.cwd(), command = null, adapter =
     command,
     draw: (lines) => {
       if (restored) return;
-      stdout.write(`\x1b[?2026h\x1b[H${lines.map((line) => `${line}\x1b[K`).join("\r\n")}\x1b[?2026l`);
+      stdout.write(`\x1b[?2026h\x1b[H${lines.map((line) => `\x1b[K${line}`).join("\r\n")}\x1b[?2026l`);
     },
     quit,
   });
