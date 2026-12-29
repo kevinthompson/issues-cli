@@ -16,16 +16,16 @@ async function run(command, args, cwd) {
   return { ok: result.code === 0, out: (result.stdout ?? "").trim(), err: (result.stderr ?? "").trim() };
 }
 
-const git = (cwd, ...args) => run("git", args, cwd);
+export const git = (cwd, ...args) => run("git", args, cwd);
 
-async function localMainBranch(cwd) {
+export async function localMainBranch(cwd) {
   for (const branch of MAIN_BRANCHES)
     if ((await git(cwd, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`)).ok) return branch;
   return null;
 }
 
-async function pullRequestOf(branch, cwd) {
-  const view = await run("gh", ["pr", "view", branch, "--json", "state,url,headRefOid"], cwd);
+export async function pullRequestOf(branch, cwd) {
+  const view = await run("gh", ["pr", "view", branch, "--json", "state,url,headRefOid,baseRefName"], cwd);
   if (!view.ok) return null;
   try {
     return JSON.parse(view.out);

@@ -51,6 +51,24 @@ Run the commands in any checkout of a repository. `issues --help` describes each
 | `worktree <id>`, `worktree --branch <branch>`               | Create or reuse the worktree on an issue's or a branch's branch and print `cd <path>`.              |
 | `merge <id>`, `merge --check <id>`, `merge --verified <id>` | Merge an issue's branch into main and mark the issue done, or check it would merge.                 |
 | `finish <id>`                                               | Check an issue's work is finished: nothing uncommitted, and its branch merged or in a pull request. |
+| `cleanup <id>`, `cleanup --check <id>`, `cleanup --list`    | Remove a finished issue's worktree, branch and sessions (see [Cleaning up](#cleaning-up)).          |
+
+## Cleaning up
+
+`issues cleanup <id>` removes what a finished issue leaves on this computer: its worktree, its local branch and the finished background [Claude Code](https://code.claude.com) sessions that ran in the worktree, whose conversations Claude Code keeps. It works from any checkout of the repository and prints what it removed. The main checkout and the branch on origin are left alone.
+
+It refuses, changing nothing, and says why, unless:
+
+- the issue is done;
+- its branch is merged into main, directly or through a merged pull request;
+- the worktree has no uncommitted or untracked files, submodules or git lock, and no other checkout inside it;
+- no other Claude session is using the worktree: a background session that is working or waiting for you, or any interactive session. If Claude Code is installed but can't list its sessions, the cleanup is refused too.
+
+Files git ignores, such as `node_modules/`, are deleted with the worktree.
+
+A background session can clean up the worktree it runs in. The command makes its checks, says that the cleanup will follow and exits. Once the session is done, it makes every check again and removes everything. It gives up, removing nothing, when a check no longer passes or the session isn't done within 30 minutes, and writes what happened to `~/.local/share/issues/cleanup.log`.
+
+`issues cleanup --check <id>` only makes the checks, and exits with 0 when the cleanup would go through. `issues cleanup --list --json` prints each worktree on an issue's branch as `{ issue: { id, title, status }, path, branch, canCleanUp, problems }`, where `problems` lists the reasons it can't be cleaned up.
 
 ## The TUI
 

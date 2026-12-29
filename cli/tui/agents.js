@@ -1,11 +1,6 @@
 // What Claude Code's sessions are doing in a repository's worktrees, through the claude CLI.
-import { findInLoginShell } from "./login-shell.js";
+import { claudeSessions, isInside } from "../claude-sessions.js";
 import { run } from "./run.js";
-
-const CLAUDE_TIMEOUT = 5000;
-const MISSING_RETRY_INTERVAL = 60_000;
-
-const isInside = (folder, parent) => folder === parent || folder?.startsWith(`${parent}/`);
 
 const parseWorktrees = (output) =>
   output
@@ -26,16 +21,6 @@ const worktreeHolding = (folder, worktrees) =>
   worktrees
     .filter((worktree) => isInside(folder, worktree.folder))
     .reduce((deepest, each) => (deepest?.folder.length > each.folder.length ? deepest : each), null);
-
-function parseSessions(output) {
-  try {
-    const sessions = JSON.parse(output);
-    if (Array.isArray(sessions)) return sessions;
-  } catch {
-    // Reported below, as other unreadable output is.
-  }
-  throw new Error("claude printed something unreadable");
-}
 
 function sessionsByBranch(sessionList, worktrees) {
   const [mainCheckout] = worktrees;
@@ -69,34 +54,15 @@ function agentOf(sessions) {
 }
 
 export function claudeAgents(runCommand = run) {
-  let claude = "claude";
-  let missingUntil = 0;
-
-  // Null when Claude Code isn't installed.
-  async function listSessions(root) {
-    const list = () => runCommand(claude, ["agents", "--json"], { cwd: root, timeout: CLAUDE_TIMEOUT });
-    try {
-      return await list();
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
-    if (Date.now() < missingUntil) return null;
-    const found = await findInLoginShell("claude");
-    if (!found) {
-      missingUntil = Date.now() + MISSING_RETRY_INTERVAL;
-      return null;
-    }
-    claude = found;
-    return list();
-  }
+  const { list } = claudeSessions(runCommand);
 
   // Maps a branch to its agent, and is empty without Claude Code. An agent's activity is "waiting", "working" or null,
   // and its sessionId is null when it only runs in a terminal of its own.
   async function agentsByBranch(root) {
-    const sessionList = await listSessions(root);
+    const sessionList = await list(root);
     if (sessionList === null) return new Map();
     const worktreeList = await runCommand("git", ["worktree", "list", "--porcelain"], { cwd: root });
-    const sessions = sessionsByBranch(parseSessions(sessionList), parseWorktrees(worktreeList));
+    const sessions = sessionsByBranch(sessionList, parseWorktrees(worktreeList));
     return new Map([...sessions].map(([branch, branchSessions]) => [branch, agentOf(branchSessions)]));
   }
 
