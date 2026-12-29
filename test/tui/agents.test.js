@@ -92,6 +92,20 @@ test("the session to attach to is a waiting one, then a working one, then the on
   assert.equal(await attachedTo([working, waiting, recent]), "waiting");
 });
 
+test("a session whose process has ended is the agent, unless one is still running in the worktree", async () => {
+  const ended = { id: "ended", cwd: "/work/3", kind: "background", state: "done", startedAt: 2 };
+  const attachedTo = async (running) => {
+    const runCommand = async (command, args) => {
+      if (command === "git") return WORKTREES;
+      return JSON.stringify(args.includes("--all") ? [ended, ...running] : running);
+    };
+    return (await claudeAgents(runCommand).agentsByBranch("/code/web")).get("3-search").sessionId;
+  };
+  assert.equal(await attachedTo([]), "ended");
+  assert.equal(await attachedTo([{ ...background("/work/3", "done"), startedAt: 1 }]), "a1");
+  assert.equal(await attachedTo([interactive("/work/3", "busy")]), null);
+});
+
 const FOUND = { "3-search": { activity: "working", sessionId: "a1", worktree: "/work/3" } };
 
 // Runs the real claude lookup with a PATH that lacks claude and a login shell whose startup file is `profile`.

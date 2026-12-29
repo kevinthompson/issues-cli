@@ -39,6 +39,12 @@ function sessionsByBranch(sessionList, worktrees) {
 
 const firstOf = (activities) => ["waiting", "working"].find((each) => activities.includes(each)) ?? null;
 
+// Claude Code gives a status only to a session whose process is running.
+const runningOrEnded = (sessions) => {
+  const running = sessions.filter(({ status }) => status);
+  return running.length ? running : sessions;
+};
+
 // Only a background session has an ID to attach to, so one of those is preferred to an interactive session.
 function agentOf(sessions) {
   const background = sessions.filter(({ kind, id }) => kind === "background" && id);
@@ -59,11 +65,11 @@ export function claudeAgents(runCommand = run) {
   // Maps a branch to its agent, and is empty without Claude Code. An agent's activity is "waiting", "working" or null,
   // and its sessionId is null when it only runs in a terminal of its own.
   async function agentsByBranch(root) {
-    const sessionList = await list(root);
+    const sessionList = await list(root, { finished: true });
     if (sessionList === null) return new Map();
     const worktreeList = await runCommand("git", ["worktree", "list", "--porcelain"], { cwd: root });
     const sessions = sessionsByBranch(sessionList, parseWorktrees(worktreeList));
-    return new Map([...sessions].map(([branch, branchSessions]) => [branch, agentOf(branchSessions)]));
+    return new Map([...sessions].map(([branch, branchSessions]) => [branch, agentOf(runningOrEnded(branchSessions))]));
   }
 
   return { agentsByBranch };
