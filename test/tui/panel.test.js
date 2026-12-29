@@ -1,0 +1,457 @@
+import assert from "node:assert/strict";
+import { homedir } from "node:os";
+import { test } from "node:test";
+import { createPanel } from "../../cli/tui/panel.js";
+import { attachArgv, issueCommandArgv } from "../../cli/tui/tabs.js";
+import { issue, plain } from "../support/tui.js";
+
+async function openPanel(overrides = {}) {
+  const calls = [];
+  const published = [];
+  let screen = "";
+  const issues = [issue("#1"), issue("#2")];
+  const tracker = {
+    repositoryAt: async (folder) => ({ root: folder, commonFolder: `${folder}/.git`, name: folder.slice(1) }),
+    listIssues: async () => issues,
+    showIssue: async (_, id) => issue(id, { body: `Body of ${id}` }),
+    setStatus: async (...args) => calls.push(["status", ...args]),
+    openWorktree: async (...args) => {
+      calls.push(["worktree", ...args]);
+      return { path: "/worktree" };
+    },
+    lastChange: async () => 0,
+    publishOpenIssue: async (open) => published.push(open && { root: open.root, issueId: open.issue.id }),
+    ...overrides.tracker,
+  };
+  const adapter = overrides.adapter !== null && {
+    openTab: async ({ name, folder, command }) => calls.push(["tab", name, folder, command]),
+    focusTab: async () => false,
+    isShowing: async () => true,
+    folderToFollow: async () => null,
+    ...overrides.adapter,
+  };
+  const agents = { agentsByBranch: async () => new Map(), ...overrides.agents };
+  const draw = (lines) => (screen = plain(lines));
+  const panel = createPanel({
+    tracker,
+    adapter: adapter || null,
+    agents,
+    folder: "/web",
+    command: "command" in overrides ? overrides.command : "agent",
+    draw,
+    quit: () => calls.push(["quit"]),
+  });
+  panel.resize({ columns: 40, rows: 30 });
+  await panel.start();
+  return { panel, calls, published, screen: () => screen };
+}
+
+test("starting an issue asks first, then opens its worktree in a tab", async () => {
+  const { panel, calls, screen } = await openPanel();
+  await panel.press("j");
+  await panel.press("w");
+  assert.match(screen(), /Start work on #2\?/);
+  assert.deepEqual(calls, []);
+  await panel.press("y");
+  assert.deepEqual(calls, [
+    ["worktree", "/web", "#2"],
+    ["tab", "#2", "/worktree", issueCommandArgv("agent", "#2")],
+  ]);
+});
+
+const branched = {
+  listIssues: async () => [issue("#1", { branch: "1-search" })],
+  showIssue: async () => issue("#1", { branch: "1-search" }),
+};
+const agentOn = (fields) =>
+  new Map([["1-search", { activity: null, sessionId: "a1", worktree: "/work/1", ...fields }]]);
+
+test("an issue's background agent opens without asking or changing the issue, from the list and an open issue", async () => {
+  const { panel, calls, screen } = await openPanel({
+    tracker: branched,
+    agents: { agentsByBranch: async () => agentOn() },
+  });
+  assert.match(screen(), /w +open agent/);
+  await panel.press("w");
+  assert.equal(panel.state.confirm, null);
+  await panel.press("enter");
+  assert.match(screen(), /w +open agent/);
+  await panel.press("w");
+  const attach = ["tab", "#1", "/work/1", attachArgv("a1")];
+  assert.deepEqual(calls, [attach, attach]);
+});
+
+test("an agent that began since the last check is opened instead of started twice", async () => {
+  let found = new Map();
+  const { panel, calls, screen } = await openPanel({
+    tracker: branched,
+    agents: { agentsByBranch: async () => found },
+  });
+  assert.match(screen(), /w +start/);
+  await panel.press("w");
+  assert.match(screen(), /Start work on #1\?/);
+  found = agentOn();
+  await panel.press("y");
+  await panel.press("w");
+  const attach = ["tab", "#1", "/work/1", attachArgv("a1")];
+  assert.deepEqual(calls, [attach, attach]);
+});
+
+test("an interactive session's tab is focused, and nothing starts when it has none", async () => {
+  const agents = { agentsByBranch: async () => agentOn({ sessionId: null }) };
+  const openTabs = [{ name: "shell", folder: "/work/1" }];
+  const focused = [];
+  const focusTab = async ({ name, folder }) => {
+    const tab = openTabs.find((each) => each.folder === folder && (name === null || each.name === name));
+    if (tab) focused.push(tab);
+    return Boolean(tab);
+  };
+  const { panel, calls } = await openPanel({ tracker: branched, agents, adapter: { focusTab } });
+  await panel.press("w");
+  openTabs.push({ name: "#1", folder: "/work/1" });
+  await panel.press("w");
+  assert.deepEqual(focused, openTabs);
+
+  const elsewhere = await openPanel({ tracker: branched, agents });
+  await elsewhere.panel.press("w");
+  assert.match(elsewhere.screen(), /open in another\s+terminal/);
+  assert.equal(elsewhere.panel.state.confirm, null);
+  assert.deepEqual([...calls, ...elsewhere.calls], []);
+});
+
+test("nothing starts while agents can't be checked, and the reason shows until a check succeeds", async () => {
+  let failing = true;
+  const agentsByBranch = async () => {
+    if (failing) throw new Error("claude took too long");
+    return new Map();
+  };
+  const { panel, calls, screen } = await openPanel({ tracker: branched, agents: { agentsByBranch } });
+  const reason = /Can't check for agents: claude took too\s+long/;
+  assert.match(screen(), reason);
+  await panel.press("w");
+  assert.equal(panel.state.confirm, null);
+  assert.match(screen(), reason);
+
+  failing = false;
+  await panel.tick();
+  assert.doesNotMatch(screen(), reason);
+  await panel.press("w");
+  assert.match(screen(), /Start work on #1\?/);
+  failing = true;
+  await panel.press("y");
+  assert.match(screen(), reason);
+  assert.deepEqual(calls, []);
+});
+
+test("a failed check for agents doesn't replace the message of a running action", async () => {
+  let finishStatus;
+  let failing = false;
+  const agentsByBranch = async () => {
+    if (failing) throw new Error("claude took too long");
+    return new Map();
+  };
+  const setStatus = () => new Promise((resolve) => (finishStatus = resolve));
+  const { panel, screen } = await openPanel({ tracker: { setStatus }, agents: { agentsByBranch } });
+  await panel.press("s");
+  const action = panel.press("enter");
+  failing = true;
+  await panel.tick();
+  assert.match(screen(), /Setting status of #1/);
+  assert.doesNotMatch(screen(), /Can't check for agents/);
+  finishStatus();
+  await action;
+  assert.match(screen(), /Can't check for agents/);
+});
+
+test("any key but y cancels a start", async () => {
+  const { panel, calls } = await openPanel();
+  await panel.press("w");
+  await panel.press("enter");
+  assert.deepEqual(calls, []);
+  assert.equal(panel.state.confirm, null);
+});
+
+test("a refused start opens no tab and says why", async () => {
+  const openWorktree = async () => {
+    throw new Error("blocked by #9");
+  };
+  const { panel, calls, screen } = await openPanel({ tracker: { openWorktree } });
+  await panel.press("w");
+  await panel.press("y");
+  assert.deepEqual(calls, []);
+  assert.match(screen(), /blocked by #9/);
+});
+
+test("the status menu starts on the issue's status and sets the one chosen", async () => {
+  const { panel, calls } = await openPanel();
+  await panel.press("s");
+  await panel.press("down");
+  await panel.press("enter");
+  assert.deepEqual(calls, [["status", "/web", "#1", "in-progress"]]);
+});
+
+test("clicking an issue opens it, and escape returns to the list", async () => {
+  const { panel, screen } = await openPanel();
+  const row = screen()
+    .split("\n")
+    .findIndex((line) => line.includes("Title of #2"));
+  await panel.click(row);
+  assert.match(screen(), /Body of #2/);
+  await panel.press("escape");
+  assert.match(screen(), /Todo \(2\)/);
+});
+
+test("the panel follows the focused terminal to another repository", async () => {
+  const adapter = { folderToFollow: async () => "/api" };
+  const { panel } = await openPanel({ adapter });
+  await panel.tick();
+  assert.equal(panel.state.repository.name, "api");
+});
+
+test("outside a repository, the panel names the focused terminal's folder", async () => {
+  const folders = [`${homedir()}/Code`, "/srv/files"];
+  const adapter = { folderToFollow: async () => folders.shift() };
+  const { panel, screen } = await openPanel({ tracker: { repositoryAt: async () => null }, adapter });
+  assert.match(screen(), /^\/web isn't in a git repository/m);
+  await panel.tick();
+  assert.match(screen(), /^~\/Code isn't in a git repository/m);
+  await panel.tick();
+  assert.match(screen(), /^\/srv\/files isn't in a git repository/m);
+});
+
+test("no folder is said to lack a repository before it has been checked", async () => {
+  let finishCheck;
+  const repositoryAt = (folder) =>
+    folder === "/web" ? Promise.resolve(null) : new Promise((resolve) => (finishCheck = resolve));
+  const adapter = { folderToFollow: async () => "/api" };
+  const { panel, screen } = await openPanel({ tracker: { repositoryAt }, adapter });
+  const tick = panel.tick();
+  await new Promise(setImmediate);
+  panel.resize({ columns: 50, rows: 30 });
+  assert.doesNotMatch(screen(), /\/api/);
+  finishCheck(null);
+  await tick;
+  assert.match(screen(), /^\/api isn't in a git repository/m);
+});
+
+test("a list that arrives after moving to another repository is dropped", async () => {
+  let finishSlowList;
+  const listIssues = (root) =>
+    root === "/slow" ? new Promise((resolve) => (finishSlowList = resolve)) : Promise.resolve([issue("#1")]);
+  const folders = ["/slow", "/web"];
+  const adapter = { folderToFollow: async () => folders.shift() };
+  const { panel } = await openPanel({ tracker: { listIssues }, adapter });
+  const slowTick = panel.tick();
+  await new Promise(setImmediate);
+  await panel.tick();
+  finishSlowList([issue("#99")]);
+  await slowTick;
+  assert.deepEqual(
+    panel.state.issues.map(({ id }) => id),
+    ["#1"],
+  );
+});
+
+test("a change announced by the issues CLI refreshes the list", async () => {
+  let change = 0;
+  let lists = 0;
+  const tracker = { lastChange: async () => change, listIssues: async () => (lists++, []) };
+  const { panel } = await openPanel({ tracker });
+  await panel.tick();
+  assert.equal(lists, 1);
+  change = 1;
+  await panel.tick();
+  assert.equal(lists, 2);
+});
+
+test("an open issue is published with its checkout, and cleared on going back to the list", async () => {
+  const { panel, published } = await openPanel();
+  await panel.press("enter");
+  await panel.published();
+  assert.deepEqual(published.at(-1), { root: "/web", issueId: "#1" });
+  await panel.press("escape");
+  await panel.published();
+  assert.equal(published.at(-1), null);
+});
+
+test("selecting an issue without opening it publishes nothing", async () => {
+  const { panel, published } = await openPanel();
+  await panel.press("j");
+  await panel.published();
+  assert.deepEqual(published, [null]);
+});
+
+test("moving to another worktree of the repository publishes the issue for that checkout", async () => {
+  const repositoryAt = async (root) => ({ root, commonFolder: "/web/.git", name: "web" });
+  const adapter = { folderToFollow: async () => "/worktree" };
+  const { panel, published } = await openPanel({ tracker: { repositoryAt }, adapter });
+  await panel.press("enter");
+  await panel.tick();
+  await panel.published();
+  assert.deepEqual(published.at(-1), { root: "/worktree", issueId: "#1" });
+});
+
+test("a panel publishes its issue again when its tab comes back into view, and nothing while hidden", async () => {
+  let visible = true;
+  const adapter = { isShowing: async () => visible };
+  const { panel, published } = await openPanel({ adapter });
+  await panel.press("enter");
+  await panel.published();
+  const before = published.length;
+  visible = false;
+  await panel.tick();
+  assert.equal(published.length, before);
+  visible = true;
+  await panel.tick();
+  await panel.published();
+  assert.deepEqual(published.slice(before), [{ root: "/web", issueId: "#1" }]);
+});
+
+test("a failed publish is shown without retrying forever", async () => {
+  let attempts = 0;
+  const publishOpenIssue = async () => {
+    attempts++;
+    throw new Error("unknown command");
+  };
+  const { panel, screen } = await openPanel({ tracker: { publishOpenIssue } });
+  await panel.published();
+  attempts = 0;
+  await panel.press("enter");
+  await panel.published();
+  assert.equal(attempts, 1);
+  assert.match(screen(), /Can't tell Claude which issue is open/);
+});
+
+test("an agent's activity follows its session without reloading the issues", async () => {
+  let lists = 0;
+  let agents = agentOn({ activity: "working" });
+  const withBranch = issue("#1", { branch: "1-search" });
+  const tracker = { listIssues: async () => (lists++, [withBranch]), showIssue: async () => withBranch };
+  const { panel, screen } = await openPanel({ tracker, agents: { agentsByBranch: async () => agents } });
+  assert.match(screen(), /#1 · ● working/);
+  agents = agentOn({ activity: "waiting" });
+  await panel.tick();
+  assert.match(screen(), /#1 · ● waiting/);
+  assert.equal(lists, 1);
+  await panel.press("enter");
+  assert.match(screen(), /^● waiting$/m);
+  agents = new Map();
+  await panel.tick();
+  assert.doesNotMatch(screen(), /●/);
+});
+
+test("activity that arrives after moving to another repository is dropped", async () => {
+  let finishSlowCheck;
+  const agentsByBranch = (root) =>
+    root === "/slow" ? new Promise((resolve) => (finishSlowCheck = resolve)) : Promise.resolve(new Map());
+  const folders = ["/slow", "/web"];
+  const adapter = { folderToFollow: async () => folders.shift() };
+  const tracker = { listIssues: async () => [issue("#1", { branch: "1-search" })] };
+  const { panel, screen } = await openPanel({ tracker, adapter, agents: { agentsByBranch } });
+  const slowTick = panel.tick();
+  await new Promise(setImmediate);
+  await panel.tick();
+  finishSlowCheck(agentOn({ activity: "working" }));
+  await slowTick;
+  assert.doesNotMatch(screen(), /●/);
+});
+
+test("an issue whose tab is already open is focused rather than started or attached to again", async () => {
+  const focusTab = async ({ name }) => name === "#1";
+  const started = await openPanel({ adapter: { focusTab } });
+  await started.panel.press("w");
+  await started.panel.press("y");
+  assert.deepEqual(started.calls, [["worktree", "/web", "#1"]]);
+  assert.match(started.screen(), /#1 is already open in its tab/);
+
+  const agents = { agentsByBranch: async () => agentOn() };
+  const attached = await openPanel({ tracker: branched, agents, adapter: { focusTab } });
+  await attached.panel.press("w");
+  assert.deepEqual(attached.calls, []);
+});
+
+test("without a command of the wrapper's, a started issue's tab runs the repository's setting", async () => {
+  const tracker = { startCommand: async (root) => `agent in ${root}` };
+  const { panel, calls } = await openPanel({ tracker, command: null });
+  await panel.press("w");
+  await panel.press("y");
+  assert.deepEqual(calls.at(-1), ["tab", "#1", "/worktree", issueCommandArgv("agent in /web", "#1")]);
+});
+
+test("without an adapter, the panel stays on its repository, and w isn't offered and does nothing", async () => {
+  const { panel, calls, screen } = await openPanel({
+    tracker: branched,
+    agents: { agentsByBranch: async () => agentOn({ activity: "working" }) },
+    adapter: null,
+  });
+  await panel.tick();
+  assert.equal(panel.state.repository.name, "web");
+  assert.match(screen(), /● working/);
+  assert.match(screen(), /s +status/);
+  assert.doesNotMatch(screen(), /open agent|start/);
+  const before = screen();
+  await panel.press("w");
+  await panel.press("y");
+  assert.equal(screen(), before);
+  await panel.press("enter");
+  assert.doesNotMatch(screen(), /open agent|start/);
+  assert.deepEqual(calls, []);
+});
+
+for (const action of ["isShowing", "folderToFollow"]) {
+  test(`a failed ${action} shows the reason, and the panel keeps refreshing until it succeeds`, async () => {
+    let failing = true;
+    let change = 0;
+    const issues = [issue("#1")];
+    const adapter = {
+      [action]: () => {
+        if (failing) throw new Error("no such session");
+        return action === "isShowing" ? true : null;
+      },
+    };
+    const tracker = { lastChange: async () => change, listIssues: async () => [...issues] };
+    const { panel, screen } = await openPanel({ adapter, tracker });
+    issues.push(issue("#2"));
+    change = 1;
+    await panel.tick();
+    assert.match(screen(), /Can't reach the terminal app: no such\s+session/);
+    assert.match(screen(), /Title of #2/);
+    failing = false;
+    await panel.tick();
+    assert.doesNotMatch(screen(), /Can't reach the terminal app/);
+  });
+}
+
+for (const action of ["focusTab", "openTab"]) {
+  test(`a failed ${action} shows the reason, and the panel still takes keys`, async () => {
+    const fail = async () => {
+      throw new Error("no such session");
+    };
+    const { panel, screen } = await openPanel({ adapter: { [action]: fail } });
+    await panel.press("w");
+    await panel.press("y");
+    assert.match(screen(), /no such session/);
+    await panel.press("enter");
+    assert.match(screen(), /Body of #1/);
+  });
+}
+
+test("closing publishes that no issue is open and draws nothing more", async () => {
+  const { panel, published, screen } = await openPanel();
+  await panel.press("enter");
+  const before = screen();
+  await panel.close();
+  assert.equal(published.at(-1), null);
+  await panel.press("escape");
+  assert.equal(screen(), before);
+});
+
+test("closing a panel in a hidden tab leaves what another panel published", async () => {
+  let showing = true;
+  const { panel, published } = await openPanel({ adapter: { isShowing: async () => showing } });
+  await panel.press("enter");
+  showing = false;
+  await panel.tick();
+  await panel.close();
+  assert.deepEqual(published.at(-1), { root: "/web", issueId: "#1" });
+});

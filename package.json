@@ -16,6 +16,7 @@
     "./host": "./core/host.js",
     "./node-host": "./cli/node-host.js",
     "./cli": "./cli/main.js",
+    "./tui": "./cli/tui/index.js",
     "./bin/issues": "./bin/issues",
     "./package.json": "./package.json"
   },

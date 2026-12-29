@@ -94,6 +94,14 @@ export async function publishOpenIssue(root, issue, source) {
   }
 }
 
+// Publishes as publishOpenIssue does, even when this process published the same thing last, for a client whose
+// person came back to it after another client may have published over it.
+/** @param {string | null} root @param {Issue | null} issue @param {string} [source] */
+export function republishOpenIssue(root, issue, source) {
+  publishedOpenIssue = undefined;
+  return publishOpenIssue(root, issue, source);
+}
+
 // The scope published for the repository, keyed by its main checkout, and the open issue, whatever checkout it's
 // in; each null when none is published.
 /** @param {string} repo */

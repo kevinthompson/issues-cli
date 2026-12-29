@@ -1,0 +1,386 @@
+// The panel's state, and what keys, clicks and the passing of time do to it.
+import { isDeepStrictEqual } from "node:util";
+import { STATUSES } from "../../core/issue.js";
+import { openGroups } from "./groups.js";
+import { createPublisher } from "./publisher.js";
+import { createSetup } from "./setup.js";
+import { issueTabs } from "./tabs.js";
+import { activeIssue, modeOf, render } from "./view.js";
+
+const REFRESH_INTERVAL = 60_000;
+
+export function createPanel({ tracker, adapter, agents, folder, command, draw, quit, now = Date.now }) {
+  const state = {
+    folder: null,
+    repository: null,
+    issues: null,
+    agents: new Map(),
+    agentsProblem: null,
+    hasAdapter: Boolean(adapter),
+    adapterProblem: null,
+    selectedId: null,
+    detail: null,
+    menu: null,
+    confirm: null,
+    setup: null,
+    notice: null,
+    working: false,
+    scroll: 0,
+  };
+  let currentFolder = folder;
+  let size = { columns: 36, rows: 24 };
+  let frame = { lines: [], scroll: 0, room: 0 };
+  let refreshedAt = 0;
+  let latestRefresh = 0;
+  let seenChange = 0;
+  let listScroll = 0;
+  let visible = true;
+  let closed = false;
+  let latestAction = Promise.resolve();
+  const tabs = adapter && issueTabs(adapter);
+  const publisher = createPublisher({
+    publish: tracker.publishOpenIssue,
+    onError: (error) => notify("error", `Can't tell Claude which issue is open: ${error.message}`),
+  });
+
+  function shownIssue() {
+    if (!state.repository || !state.detail?.issue) return null;
+    const { id, title, url } = state.detail.issue;
+    return { root: state.repository.root, issue: { id, title, url } };
+  }
+
+  function paint() {
+    if (closed) return;
+    frame = render(state, size);
+    state.scroll = frame.scroll;
+    draw(frame.lines.map(({ text }) => text));
+    if (visible) publisher.show(shownIssue());
+  }
+
+  const listedIssues = () => openGroups(state.issues ?? []).flatMap((group) => group.issues);
+  const isCurrent = (repository) => state.repository?.commonFolder === repository.commonFolder;
+
+  function notify(tone, text) {
+    state.notice = { tone, text };
+    paint();
+  }
+
+  function keepSelectionListed() {
+    const listed = listedIssues();
+    if (!listed.some((issue) => issue.id === state.selectedId)) state.selectedId = listed[0]?.id ?? null;
+  }
+
+  async function refresh() {
+    const { repository, detail } = state;
+    if (!repository) return;
+    refreshedAt = now();
+    const refreshNumber = ++latestRefresh;
+    const isStale = () => refreshNumber !== latestRefresh || !isCurrent(repository);
+    try {
+      const [issues, issue] = await Promise.all([
+        tracker.listIssues(repository.root),
+        detail ? tracker.showIssue(repository.root, detail.issueId) : null,
+      ]);
+      if (isStale()) return;
+      setup.leave();
+      state.issues = issues;
+      if (detail && state.detail === detail) detail.issue = issue;
+      if (state.notice?.fromRefresh) state.notice = null;
+      keepSelectionListed();
+    } catch (error) {
+      const hasTracker = isStale() || (await tracker.hasTracker(repository.root).catch(() => true));
+      if (isStale()) return;
+      if (hasTracker) {
+        setup.leave();
+        state.notice = { tone: "error", text: error.message, fromRefresh: true };
+      } else {
+        setup.enter();
+        if (state.notice?.fromRefresh) state.notice = null;
+      }
+    }
+    paint();
+  }
+
+  // Resolves to whether the agents could be checked.
+  async function refreshAgents() {
+    const { repository } = state;
+    if (!repository) return false;
+    const checked = await agents.agentsByBranch(repository.root).then(
+      (found) => ({ agents: found, agentsProblem: null }),
+      (error) => ({ agents: new Map(), agentsProblem: `Can't check for agents: ${error.message}` }),
+    );
+    if (!isCurrent(repository)) return false;
+    if (!isDeepStrictEqual(checked, { agents: state.agents, agentsProblem: state.agentsProblem })) {
+      Object.assign(state, checked);
+      paint();
+    }
+    return checked.agentsProblem === null;
+  }
+
+  async function refreshIssuesWhenDue() {
+    const change = await tracker.lastChange();
+    if (change !== seenChange || now() - refreshedAt >= REFRESH_INTERVAL) {
+      seenChange = change;
+      await refresh();
+    }
+  }
+
+  async function followFolder(nextFolder) {
+    currentFolder = nextFolder;
+    const repository = await tracker.repositoryAt(nextFolder);
+    if (currentFolder !== nextFolder) return;
+    if (repository && isCurrent(repository)) {
+      Object.assign(state, { folder: nextFolder, repository });
+      paint();
+      return;
+    }
+    const nothing = {
+      issues: null,
+      agents: new Map(),
+      agentsProblem: null,
+      selectedId: null,
+      detail: null,
+      menu: null,
+      confirm: null,
+      setup: null,
+    };
+    Object.assign(state, nothing, { scroll: 0, folder: nextFolder, repository }, state.working ? {} : { notice: null });
+    paint();
+    await refresh();
+  }
+
+  function showAdapterProblem(error) {
+    const problem = error && `Can't reach the terminal app: ${error.message}`;
+    if (problem === state.adapterProblem) return;
+    state.adapterProblem = problem;
+    paint();
+  }
+
+  async function followTerminal() {
+    let folderToFollow = null;
+    try {
+      const wasVisible = visible;
+      visible = await adapter.isShowing();
+      if (visible && !wasVisible) publisher.republish(shownIssue());
+      if (visible && !state.working) folderToFollow = await adapter.folderToFollow();
+      showAdapterProblem(null);
+    } catch (error) {
+      showAdapterProblem(error);
+    }
+    if (folderToFollow && folderToFollow !== currentFolder) await followFolder(folderToFollow);
+  }
+
+  async function tick() {
+    if (adapter) await followTerminal();
+    if (!visible) return;
+    await Promise.all([refreshIssuesWhenDue(), refreshAgents()]);
+  }
+
+  function showProgress(message, task) {
+    latestAction = runAction(message, task);
+    return latestAction;
+  }
+
+  async function runAction(message, task) {
+    state.working = true;
+    notify("busy", message);
+    try {
+      const text = await task();
+      state.notice = text ? { tone: "done", text } : null;
+    } catch (error) {
+      state.notice = { tone: "error", text: error.message };
+    } finally {
+      state.working = false;
+    }
+    paint();
+  }
+
+  async function work(message, task) {
+    if (state.working) return;
+    await showProgress(message, task);
+    await refresh();
+  }
+
+  const setup = createSetup({ state, tracker, work, paint });
+
+  const setStatus = ({ issueId }, status) => {
+    const { root } = state.repository;
+    state.menu = null;
+    return work(`Setting status of ${issueId}…`, async () => {
+      await tracker.setStatus(root, issueId, status);
+      return `Status of ${issueId} set`;
+    });
+  };
+
+  async function openAgent(issueId, { sessionId, worktree }) {
+    if (sessionId) {
+      const { created } = await tabs.openAgent(issueId, worktree, sessionId);
+      return created ? `Opened the agent for ${issueId} in a new tab` : `${issueId} is already open in its tab`;
+    }
+    const focused = await tabs.focusWorktree(issueId, worktree);
+    return focused ? `${issueId} is already open in its tab` : `The session for ${issueId} is open in another terminal`;
+  }
+
+  const startIssue = (issue) => {
+    const { root } = state.repository;
+    const issueId = issue.id;
+    return work(`Preparing the worktree for ${issueId}…`, async () => {
+      if (!(await refreshAgents())) return;
+      const agent = state.agents.get(issue.branch);
+      if (agent) return openAgent(issueId, agent);
+      const tabCommand = command ?? (await tracker.startCommand(root));
+      const { path } = await tracker.openWorktree(root, issueId);
+      const { created } = await tabs.openIssue(issueId, path, tabCommand);
+      return created ? `Started ${issueId} in a new tab` : `${issueId} is already open in its tab`;
+    });
+  };
+
+  async function openDetail(issueId) {
+    listScroll = state.scroll;
+    Object.assign(state, { selectedId: issueId, detail: { issueId, issue: null }, scroll: 0, notice: null });
+    paint();
+    const { repository, detail } = state;
+    try {
+      detail.issue = await tracker.showIssue(repository.root, issueId);
+    } catch (error) {
+      if (state.detail !== detail) return;
+      Object.assign(state, { detail: null, scroll: listScroll, notice: { tone: "error", text: error.message } });
+    }
+    paint();
+  }
+
+  function closeDetail() {
+    Object.assign(state, { detail: null, scroll: listScroll });
+    paint();
+  }
+
+  function openMenu() {
+    const issue = activeIssue(state);
+    if (!issue || state.working) return;
+    state.menu = { issueId: issue.id, statuses: STATUSES, selected: Math.max(0, STATUSES.indexOf(issue.status)) };
+    paint();
+  }
+
+  function openAgentOrAskToStart() {
+    const issue = activeIssue(state);
+    if (!tabs || !issue || state.working) return;
+    return showProgress(`Looking for an agent on ${issue.id}…`, async () => {
+      if (!(await refreshAgents())) return;
+      const agent = state.agents.get(issue.branch);
+      if (agent) return openAgent(issue.id, agent);
+      state.confirm = {
+        question: `Start work on ${issue.id}?`,
+        action: "start",
+        accept: () => startIssue(issue),
+      };
+    });
+  }
+
+  function moveSelection(step) {
+    const listed = listedIssues();
+    const index = listed.findIndex((issue) => issue.id === state.selectedId);
+    const next = listed[Math.max(0, Math.min(listed.length - 1, index + step))];
+    if (next) state.selectedId = next.id;
+    paint();
+  }
+
+  function moveMenu(step) {
+    const { menu } = state;
+    menu.selected = Math.max(0, Math.min(menu.statuses.length - 1, menu.selected + step));
+    paint();
+  }
+
+  function scrollBy(step) {
+    state.scroll = Math.max(0, state.scroll + step);
+    paint();
+  }
+
+  const shared = { s: openMenu, w: openAgentOrAskToStart, r: refresh, q: quit };
+  const steps = (move, page) => ({
+    up: () => move(-1),
+    k: () => move(-1),
+    wheelup: () => move(-1),
+    down: () => move(1),
+    j: () => move(1),
+    wheeldown: () => move(1),
+    pageup: () => move(-page()),
+    pagedown: () => move(page()),
+  });
+  const chooseStatus = () => setStatus(state.menu, state.menu.statuses[state.menu.selected]);
+  const closeMenu = () => {
+    state.menu = null;
+    paint();
+  };
+  const openSelected = () => state.selectedId && openDetail(state.selectedId);
+  const setupChoice = { ...steps(setup.move, () => 5), enter: () => setup.choose(), r: refresh, q: quit };
+  const scrollText = steps(scrollBy, () => Math.max(1, frame.room - 1));
+  const KEYS = {
+    list: { ...shared, ...steps(moveSelection, () => 5), enter: openSelected, right: openSelected, l: openSelected },
+    detail: {
+      ...shared,
+      ...scrollText,
+      escape: closeDetail,
+      left: closeDetail,
+      h: closeDetail,
+    },
+    menu: { ...steps(moveMenu, () => STATUSES.length), enter: chooseStatus, escape: closeMenu, q: closeMenu },
+    trackers: setupChoice,
+    teams: { ...setupChoice, escape: setup.back },
+    problem: { ...scrollText, escape: setup.back, r: refresh, q: quit },
+  };
+
+  function answerConfirm(key) {
+    const { confirm } = state;
+    state.confirm = null;
+    if (key === "y") return confirm.accept();
+    paint();
+  }
+
+  function press(key) {
+    if (key === "interrupt") return quit();
+    const mode = modeOf(state);
+    return mode === "confirm" ? answerConfirm(key) : KEYS[mode][key]?.();
+  }
+
+  function click(row) {
+    if (state.confirm) return answerConfirm(null);
+    const target = frame.lines[row]?.target;
+    if (target?.issueId) return openDetail(target.issueId);
+    if (target?.status) return setStatus(state.menu, target.status);
+    if (target?.option !== undefined) return setup.choose(target.option);
+  }
+
+  async function start() {
+    seenChange = await tracker.lastChange();
+    await followFolder(currentFolder);
+    await refreshAgents();
+  }
+
+  function resize(nextSize) {
+    size = nextSize;
+    paint();
+  }
+
+  const unfinishedAction = () => (state.working ? state.notice?.text : null);
+  const actionsFinished = () => latestAction;
+
+  // Stops drawing and says that no issue is open, unless another panel is the one showing.
+  function close() {
+    closed = true;
+    if (visible && shownIssue()) publisher.show(null);
+    return publisher.settled();
+  }
+
+  return {
+    state,
+    start,
+    tick,
+    press,
+    click,
+    resize,
+    unfinishedAction,
+    actionsFinished,
+    close,
+    published: publisher.settled,
+  };
+}

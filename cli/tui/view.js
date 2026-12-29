@@ -1,0 +1,338 @@
+// Draws the panel's state as exactly `rows` lines, each { text, target }, target being what a click on it acts on.
+import { homedir } from "node:os";
+import { PRIORITIES, STATUS_LABELS } from "../../core/issue.js";
+import { openGroups } from "./groups.js";
+import { setupOptions } from "./setup.js";
+import { clean, truncate, width, wrap } from "./text.js";
+
+const style = (code) => (text) => `\x1b[${code}m${text}\x1b[0m`;
+const bold = style("1");
+const dim = style("2");
+const red = style("31");
+const green = style("32");
+const yellow = style("33");
+const cyan = style("36");
+const inverse = style("7");
+
+const ACTIVITY_COLORS = { working: green, waiting: yellow };
+const SELECTED_ACTIVITY_COLORS = { working: style("7;32"), waiting: style("7;33") };
+const MAX_TITLE_LINES = 2;
+const HINT_GAP = 2;
+const MIN_VALUE_COLUMNS = 2;
+const HEADING = /^#{1,6} /;
+const LIST_ITEM = /^( *)([-*+]|\d+[.)]) +(.*)$/;
+const CHECKBOX = /^\[([ xX])\](?: +|$)/;
+const OPENING_FENCE = /^ *(?:(?:[-*+]|\d+[.)]) +)?(`{3,}(?!.*`)|~{3,})/;
+
+const priorityLabel = ({ priority }) => (priority ? PRIORITIES[priority] : "");
+
+const line = (text = "", target = null) => ({ text, target });
+const rule = (columns) => line(dim("─".repeat(columns)));
+const message = (text, columns) => wrap(text, columns).map((each) => line(dim(each)));
+const padded = (text, columns) => text + " ".repeat(Math.max(0, columns - width(text)));
+const selectedLine = (text, columns, target) => line(inverse(padded(text, columns)), target);
+
+const activityLabel = (activity) => `● ${activity}`;
+
+function factsLine(issue, activity, selected, columns) {
+  const id = ` ${clean(issue.id)}`;
+  const label = activity && activityLabel(activity);
+  const details = [priorityLabel(issue), ...issue.labels.map(clean)];
+  const facts = truncate([id, label, ...details].filter(Boolean).join(" · "), columns);
+  const text = selected ? padded(facts, columns) : facts;
+  const color = selected ? inverse : cyan;
+  if (!activity) return color(text);
+  const labelStart = `${id} · `.length;
+  const labelEnd = labelStart + label.length;
+  const labelColor = selected ? SELECTED_ACTIVITY_COLORS[activity] : ACTIVITY_COLORS[activity];
+  return [
+    [color, text.slice(0, labelStart)],
+    [labelColor, text.slice(labelStart, labelEnd)],
+    [color, text.slice(labelEnd)],
+  ]
+    .map(([colorPart, part]) => part && colorPart(part))
+    .join("");
+}
+
+function issueLines(issue, activity, selected, columns) {
+  const target = { issueId: issue.id };
+  const facts = line(factsLine(issue, activity, selected, columns), target);
+  const title = wrap(clean(issue.title), columns - 3, MAX_TITLE_LINES).map((text) => `   ${text}`);
+  return [facts, ...title.map((text) => (selected ? selectedLine(text, columns, target) : line(text, target)))];
+}
+
+function listContent({ issues, selectedId, agents }, columns) {
+  const lines = [];
+  let focus = [0, 0];
+  for (const group of openGroups(issues)) {
+    if (lines.length) lines.push(line());
+    lines.push(line(bold(truncate(`${group.label} (${group.issues.length})`, columns))));
+    for (const issue of group.issues) {
+      const rows = issueLines(issue, agents.get(issue.branch)?.activity, issue.id === selectedId, columns);
+      if (issue.id === selectedId) focus = [lines.length, lines.length + rows.length];
+      lines.push(...rows);
+    }
+  }
+  if (!issues.length) lines.push(...message("No open issues", columns));
+  return { lines, focus };
+}
+
+function paragraph(text, columns, marker = "") {
+  const indent = truncate(text.match(/^ */)[0], Math.floor(columns / 3));
+  const textColumns = columns - indent.length - marker.length;
+  if (marker && textColumns < MIN_VALUE_COLUMNS) return paragraph(text.replace(/^ */, `$&${marker}`), columns);
+  const [first = "", ...rest] = wrap(text, textColumns);
+  if (!first && !marker) return [""];
+  return [`${indent}${marker}${first}`, ...rest.map((each) => `${indent}${" ".repeat(marker.length)}${each}`)];
+}
+
+function listItemLines(text, columns) {
+  const [, indent, typedMarker, itemText] = text.match(LIST_ITEM);
+  if (/\d/.test(typedMarker)) return paragraph(`${indent}${itemText}`, columns, `${typedMarker} `);
+  const [checkbox, check] = itemText.match(CHECKBOX) ?? [""];
+  const marker = checkbox ? (check === " " ? "☐" : "☑") : "•";
+  return paragraph(`${indent}${itemText.slice(checkbox.length)}`, columns, `${marker} `);
+}
+
+function markdownLines(markdown, columns) {
+  let openFence = null;
+  return String(markdown ?? "")
+    .split(/\r?\n/)
+    .flatMap((each) => {
+      const text = clean(each.replace(/\t/g, "  "));
+      const isCode = openFence !== null;
+      if (isCode) {
+        const isClosing = text.trim().startsWith(openFence) && /^(`+|~+)$/.test(text.trim());
+        if (isClosing) openFence = null;
+      } else {
+        openFence = text.match(OPENING_FENCE)?.[1] ?? null;
+      }
+      if (isCode) return paragraph(text, columns).map((row) => line(row));
+      if (LIST_ITEM.test(text)) return listItemLines(text, columns).map((row) => line(row));
+      const isHeading = HEADING.test(text);
+      return paragraph(text.replace(HEADING, ""), columns).map((row) => line(isHeading ? bold(row) : row));
+    });
+}
+
+function factRows(facts, columns) {
+  const valueStart = widest(facts.map(([name]) => name)) + 1;
+  const valueColumns = columns - valueStart;
+  if (valueColumns < MIN_VALUE_COLUMNS) {
+    return facts.flatMap(([name, value]) => [...wrap(name, columns).map(dim), ...wrap(clean(value), columns)]);
+  }
+  return facts.flatMap(([name, value]) =>
+    wrap(clean(value), valueColumns).map((text, index) =>
+      index ? `${padTo("", valueStart)}${text}` : `${dim(name)}${padTo(name, valueStart)}${text}`,
+    ),
+  );
+}
+
+function detailContent({ detail, agents }, columns) {
+  if (!detail.issue) return { lines: message("Loading issue…", columns) };
+  const { issue } = detail;
+  const issueActivity = agents.get(issue.branch)?.activity;
+  const facts = [
+    ["Status", STATUS_LABELS[issue.status] ?? issue.status],
+    ["Priority", priorityLabel(issue)],
+    ["Assignee", issue.assignee],
+    ["Labels", issue.labels.join(", ")],
+    ["Blocked by", issue.blockedBy.join(", ")],
+    ["Blocks", issue.blocks?.join(", ")],
+  ].filter(([, value]) => value);
+  const comments = (issue.comments ?? []).flatMap((comment) => [
+    line(),
+    line(cyan(truncate(`${clean(comment.author)} · ${clean(comment.created).slice(0, 10)}`, columns))),
+    ...markdownLines(comment.body, columns),
+  ]);
+  return {
+    lines: [
+      ...wrap(clean(issue.title), columns).map((text) => line(bold(text))),
+      line(),
+      ...(issueActivity ? [line(ACTIVITY_COLORS[issueActivity](truncate(activityLabel(issueActivity), columns)))] : []),
+      ...factRows(facts, columns).map((text) => line(text)),
+      line(),
+      ...markdownLines(issue.body || "No description", columns),
+      ...(comments.length ? [line(), line(bold("Comments")), ...comments] : []),
+    ],
+  };
+}
+
+function menuContent({ menu }, columns) {
+  const lines = [line(bold(truncate(`Set status of ${clean(menu.issueId)}`, columns))), line()];
+  menu.statuses.forEach((status, index) => {
+    const text = truncate(` ${STATUS_LABELS[status]}`, columns);
+    lines.push(index === menu.selected ? selectedLine(text, columns, { status }) : line(text, { status }));
+  });
+  return { lines, focus: [menu.selected + 2, menu.selected + 3] };
+}
+
+const problemContent = ({ message, details }, columns) => ({
+  lines: [
+    ...wrap(clean(message), columns).map((text) => line(red(text))),
+    ...(details ? [line(), ...markdownLines(details, columns)] : []),
+  ],
+});
+
+function setupContent({ setup, repository }, columns) {
+  if (setup.problem) return problemContent(setup.problem, columns);
+  const lines = [
+    ...(setup.teams
+      ? message("Choose the Linear team whose issues to show.", columns)
+      : message(`${clean(repository.name)} has no issue tracker. Choose where to track its issues.`, columns)),
+    line(),
+  ];
+  const first = lines.length;
+  setupOptions(setup).forEach(({ name }, option) => {
+    const text = truncate(` ${clean(name)}`, columns);
+    lines.push(option === setup.selected ? selectedLine(text, columns, { option }) : line(text, { option }));
+  });
+  return { lines, focus: [first + setup.selected, first + setup.selected + 1] };
+}
+
+function shortenHome(folder) {
+  const home = homedir();
+  return folder === home || folder.startsWith(`${home}/`) ? `~${folder.slice(home.length)}` : folder;
+}
+
+const OPEN_A_REPOSITORY = "Run `issues tui` in a repository to see its issues.";
+const FOCUS_A_REPOSITORY = "The panel follows the focused pane. Focus a pane in a repository to see its issues.";
+
+const noRepositoryContent = ({ folder, hasAdapter }, columns) => ({
+  lines: [
+    ...message(`${clean(shortenHome(folder))} isn't in a git repository`, columns),
+    line(),
+    ...message(hasAdapter ? FOCUS_A_REPOSITORY : OPEN_A_REPOSITORY, columns),
+  ],
+});
+
+function setupMode({ problem, teams }) {
+  if (problem) return "problem";
+  return teams ? "teams" : "trackers";
+}
+
+export function modeOf({ confirm, menu, setup, detail }) {
+  if (confirm) return "confirm";
+  if (menu) return "menu";
+  if (setup) return setupMode(setup);
+  return detail ? "detail" : "list";
+}
+
+export function activeIssue({ issues, detail, selectedId }) {
+  const activeId = detail?.issueId ?? selectedId;
+  return issues?.find(({ id }) => id === activeId) ?? detail?.issue ?? null;
+}
+
+function content(state, columns) {
+  if (!state.folder) return { lines: message("Loading issues…", columns) };
+  if (!state.repository) return noRepositoryContent(state, columns);
+  if (state.menu) return menuContent(state, columns);
+  if (state.setup) return setupContent(state, columns);
+  if (state.detail) return detailContent(state, columns);
+  if (state.issues) return listContent(state, columns);
+  return { lines: state.notice?.tone === "error" ? [] : message("Loading issues…", columns) };
+}
+
+function issueActionHints(state) {
+  if (state.working) return [];
+  const hasAgent = state.agents.has(activeIssue(state)?.branch);
+  return [["s", "status"], ...(state.hasAdapter ? [["w", hasAgent ? "open agent" : "start"]] : [])];
+}
+
+function hintsFor(state) {
+  const mode = modeOf(state);
+  if (mode === "confirm")
+    return [
+      ["y", state.confirm.action],
+      ["any other key", "cancel"],
+    ];
+  if (mode === "menu")
+    return [
+      ["↑↓", "select"],
+      ["enter", "set"],
+      ["esc", "cancel"],
+    ];
+  if (!state.repository) return [["q", "close"]];
+  const issueActions = issueActionHints(state);
+  const always = [
+    ["r", "refresh"],
+    ["q", "close"],
+  ];
+  if (mode === "problem") return [["↑↓", "scroll"], ["esc", "back"], ...always];
+  if (mode === "trackers" || mode === "teams") {
+    const back = mode === "teams" ? [["esc", "back"]] : [];
+    return [["↑↓", "select"], ...(state.working ? [] : [["enter", "choose"], ...back]), ...always];
+  }
+  if (mode === "detail") {
+    const scroll = state.detail.issue ? [["↑↓", "scroll"]] : [];
+    return [...scroll, ["esc", "back"], ...issueActions, ...always];
+  }
+  return state.selectedId ? [["↑↓", "select"], ["enter", "open"], ...issueActions, ...always] : always;
+}
+
+const padTo = (text, columns) => " ".repeat(Math.max(0, columns - width(text)));
+const widest = (texts) => Math.max(...texts.map(width));
+
+function hintGrid(hints, gridColumns) {
+  const cells = Array.from({ length: gridColumns }, (_, column) => {
+    const inColumn = hints.filter((_, index) => index % gridColumns === column);
+    return { key: widest(inColumn.map(([key]) => key)), action: widest(inColumn.map(([, action]) => action)) };
+  });
+  const total = cells.reduce((sum, { key, action }) => sum + key + 1 + action, HINT_GAP * (gridColumns - 1));
+  const draw = () =>
+    Array.from({ length: Math.ceil(hints.length / gridColumns) }, (_, row) =>
+      hints
+        .slice(row * gridColumns, (row + 1) * gridColumns)
+        .map(([key, action], column, { length }) => {
+          const gap = column < length - 1 ? padTo(action, cells[column].action + HINT_GAP) : "";
+          return `${bold(key)}${padTo(key, cells[column].key + 1)}${dim(action)}${gap}`;
+        })
+        .join(""),
+    );
+  return { total, draw };
+}
+
+function unalignedHint([key, action], columns) {
+  if (width(key) + 1 + width(action) <= columns) return [`${bold(key)} ${dim(action)}`];
+  return [...wrap(key, columns).map(bold), ...wrap(action, columns).map(dim)];
+}
+
+function hintLines(hints, columns) {
+  for (let gridColumns = hints.length; gridColumns > 0; gridColumns -= 1) {
+    const grid = hintGrid(hints, gridColumns);
+    if (grid.total <= columns) return grid.draw();
+  }
+  return hints.flatMap((hint) => unalignedHint(hint, columns));
+}
+
+function footer(state, columns) {
+  const color = { error: red, busy: yellow }[state.notice?.tone] ?? ((text) => text);
+  const text = clean(state.confirm ? state.confirm.question : state.notice?.text);
+  const hidesProblems = state.confirm || state.notice?.tone === "busy";
+  const problems = hidesProblems ? [] : [state.adapterProblem, state.agentsProblem].filter(Boolean);
+  return [
+    rule(columns),
+    ...problems.flatMap((problem) => wrap(clean(problem), columns, 4)).map((each) => line(red(each))),
+    ...wrap(text, columns, 4).map((each) => line(color(each))),
+    ...hintLines(hintsFor(state), columns).map((text) => line(text)),
+  ];
+}
+
+function scrolled(scroll, focus, room, length) {
+  let top = scroll;
+  if (focus && focus[1] > top + room) top = focus[1] - room;
+  if (focus && focus[0] < top) top = focus[0] <= 1 ? 0 : focus[0];
+  return Math.max(0, Math.min(top, length - room));
+}
+
+export function render(state, { columns, rows }) {
+  const title = state.repository ? clean(state.repository.name) : "Issues";
+  const heading = state.detail ? `${title} · ${clean(state.detail.issueId)}` : title;
+  const header = [line(bold(truncate(heading, columns))), rule(columns)];
+  const foot = footer(state, columns).slice(0, Math.max(0, rows - header.length - 1));
+  const room = Math.max(0, rows - header.length - foot.length);
+  const { lines, focus } = content(state, columns);
+  const scroll = scrolled(state.scroll, focus, room, lines.length);
+  const body = lines.slice(scroll, scroll + room);
+  const padding = Array.from({ length: room - body.length }, () => line());
+  return { lines: [...header, ...body, ...padding, ...foot].slice(0, rows), scroll, room };
+}

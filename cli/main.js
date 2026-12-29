@@ -12,6 +12,7 @@ import { findIssue, findIssueToWork, listOpenIssues, Refusal, trackerOf } from "
 import { openIssueWorktree, openWorktree } from "./worktree.js";
 import { config, ConfigRefusal, ConfigUsageError } from "./config.js";
 import { finishedWork, finishInstructions } from "./finish.js";
+import { runTui } from "./tui/index.js";
 import {
   bodyHash,
   ChangeRefusal,
@@ -32,6 +33,8 @@ const PRIORITY_NAMES = PRIORITIES.map((name) => name.toLowerCase());
 const USAGE = `Usage: issues <command> [options]
 
 Commands:
+  tui                      Open the issues panel in this terminal: list the repository's issues, read one, set its
+                           status, or choose the repository's tracker. Its footer shows its keys
   tracker [--json]         Print the tracker the repository's issues live in: its kind, name, Linear team or GitHub repository
   show <id> [--json]       Print an issue as the tracker reads it: title, status, labels, unfinished blockers, the
                            unfinished issues it blocks, branch, pull requests, body and comments (the first 100,
@@ -681,7 +684,13 @@ async function comment(args) {
   console.log(`Commented on ${issue.id}`);
 }
 
+async function tui(args) {
+  if (args.length) throw new UsageError("tui takes no arguments");
+  await runTui();
+}
+
 const COMMANDS = {
+  tui,
   tracker,
   show,
   branch,
