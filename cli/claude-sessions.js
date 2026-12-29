@@ -1,4 +1,5 @@
-// Claude Code's sessions on this computer, through the claude CLI, for the TUI (tui/agents.js).
+// Claude Code's sessions on this computer, through the claude CLI, for the TUI (tui/agents.js) and
+// `issues cleanup` (cleanup.js).
 import { findInLoginShell } from "./tui/login-shell.js";
 import { run } from "./tui/run.js";
 
@@ -38,11 +39,16 @@ export function claudeSessions(runCommand = run) {
     return runCommand(claude, args, options);
   }
 
-  // The active sessions, or null when Claude Code isn't installed.
-  async function list(cwd) {
-    const output = await runClaude(["agents", "--json"], { cwd, timeout: LIST_TIMEOUT });
+  // The active sessions, and with `finished` the completed background ones too, or null when Claude Code isn't
+  // installed.
+  async function list(cwd, { finished = false } = {}) {
+    const args = ["agents", "--json", ...(finished ? ["--all"] : [])];
+    const output = await runClaude(args, { cwd, timeout: LIST_TIMEOUT });
     return output === null ? null : parseSessions(output);
   }
 
-  return { list };
+  // Removes a background session from Claude Code's list. Its conversation is kept.
+  const remove = (id, cwd) => runClaude(["rm", id], { cwd });
+
+  return { list, remove };
 }

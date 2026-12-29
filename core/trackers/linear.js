@@ -444,7 +444,7 @@ const cachedOriginRepoName = cachedLookup();
 // The name of the GitHub repository origin points to, without its owner, as Linear's pull request
 // attachments name it; null when origin isn't on GitHub.
 /** @param {string} root */
-function originRepoName(root) {
+export function originRepoName(root) {
   return cachedOriginRepoName(root, async () => {
     const origin = await exec("git", ["remote", "get-url", "origin"], { cwd: root }).catch(noResult);
     if (origin?.code !== 0) return null;

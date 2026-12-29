@@ -12,6 +12,14 @@ import { findIssue, findIssueToWork, listOpenIssues, Refusal, trackerOf } from "
 import { openIssueWorktree, openWorktree } from "./worktree.js";
 import { config, ConfigRefusal, ConfigUsageError } from "./config.js";
 import { finishedWork, finishInstructions } from "./finish.js";
+import {
+  cleanupLog,
+  cleanUp,
+  inspectCleanup,
+  listCleanups,
+  startCleanupAfterSession,
+  waitUntilDone,
+} from "./cleanup.js";
 import { runTui } from "./tui/index.js";
 import {
   bodyHash,
@@ -106,6 +114,19 @@ Commands:
                            in a decision recorded in an issue comment and its branch is deliberately not merged, so
                            skip the merged-or-pull-request check but still refuse uncommitted work; --checks-recorded: failing
                            checks are recorded in an issue comment as not caused by the branch
+  cleanup <id>             Remove what a finished issue leaves on this computer: its worktree, its local branch and the
+                           finished background Claude sessions that ran in the worktree; print what it removed. Refuse,
+                           changing nothing, unless the issue is done, its branch is merged into main, directly or
+                           through a merged pull request, the worktree has no uncommitted or untracked files, and no
+                           other Claude session is using it. A background Claude session can clean up the worktree it
+                           runs in: the checks run at once, then again when the session is done, before anything is
+                           removed. It gives up when the session isn't done within 30 minutes, and writes what it did
+                           to ~/.local/share/issues/cleanup.log. The main checkout and origin's branch are left alone
+  cleanup --check <id>     Make every check cleanup makes and change nothing: exit 0 when cleanup would go through, else
+                           print its refusal and exit 1
+  cleanup --list [--json]  Print the repository's worktrees on an issue's branch: the issue's ID, the path, the branch
+                           and whether it can be cleaned up or why not; --json: { issue: { id, title, status }, path,
+                           branch, canCleanUp, problems }
   worktree <id> [--json]   Create or reuse the worktree on the issue's branch and print \`cd <path>\`; --json: print
                            { path, created } instead. A new worktree goes under the worktreeFolder setting and runs
                            the worktreeSetup command. An issue in triage, backlog or todo is first marked in
@@ -297,6 +318,71 @@ async function finish(args) {
     );
   }
   console.log(`\n${finishInstructions({ id, result: work.result })}`);
+}
+
+function cleanupOptions(args) {
+  const options = { id: null, check: false, list: false, json: false, afterSession: null };
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === "--check") options.check = true;
+    else if (arg === "--list") options.list = true;
+    else if (arg === "--json") options.json = true;
+    else if (arg === "--after-session" && args[index + 1]) options.afterSession = args[++index];
+    else if (arg.startsWith("-") || options.id) throw new UsageError(`cleanup: unexpected ${arg}`);
+    else options.id = arg;
+  }
+  if (options.list ? options.id || options.check || options.afterSession : !options.id)
+    throw new UsageError("cleanup needs one issue ID, or --list alone");
+  if (options.json && !options.list) throw new UsageError("cleanup: --json goes with --list");
+  if (options.check && options.afterSession) throw new UsageError("cleanup: --check can't wait for a session");
+  return options;
+}
+
+async function printCleanups({ json }) {
+  const cleanups = await listCleanups({ tracker: await currentTracker(), project: await currentProject() });
+  const rows = cleanups.map(({ issue: { id, title, status }, path, branch, problems }) => ({
+    issue: { id, title, status },
+    path,
+    branch,
+    canCleanUp: !problems.length,
+    problems,
+  }));
+  if (json) console.log(JSON.stringify(rows));
+  else
+    for (const { issue, path, branch, canCleanUp, problems } of rows)
+      console.log([issue.id, path, branch, canCleanUp ? "can be cleaned up" : problems.join(" ")].join("\t"));
+}
+
+async function cleanup(args) {
+  const options = cleanupOptions(args);
+  if (options.list) return printCleanups(options);
+  const project = await currentProject();
+  if (options.afterSession && !(await waitUntilDone(options.afterSession, project.root)))
+    throw new Refusal(`${options.id}: the session wasn't done in time, so nothing was removed`);
+  const tracker = await currentTracker();
+  const inspection = await inspectCleanup({ issue: await findIssue(tracker, options.id), tracker, project });
+  const { issue, path, branch, problems, ownSession } = inspection;
+  if (problems.length) {
+    throw new Refusal(
+      [`${issue.id} can't be cleaned up, so nothing was removed:`, ...problems.map((item) => `  - ${item}`)].join("\n"),
+    );
+  }
+  if (options.check) {
+    console.log(`${issue.id} can be cleaned up${ownSession ? " once this session is done" : ""}: ${path} on ${branch}`);
+    return;
+  }
+  if (ownSession) {
+    await startCleanupAfterSession(inspection);
+    console.log(
+      `${issue.id} will be cleaned up once this session is done, if every check still passes then: ${path}, the ` +
+        `branch ${branch} and this session. What happens is written to ${cleanupLog()}`,
+    );
+    return;
+  }
+  const result = await cleanUp(inspection);
+  if (result.removed.length)
+    console.log([`Cleaned up ${issue.id}:`, ...result.removed.map((item) => `  - removed ${item}`)].join("\n"));
+  if (result.problems.length) throw new Refusal(result.problems.join("\n"));
 }
 
 async function auth([kind, ...rest]) {
@@ -710,6 +796,7 @@ const COMMANDS = {
   published,
   "announce-change": announceChange,
   finish,
+  cleanup,
   worktree,
   merge,
   status,
