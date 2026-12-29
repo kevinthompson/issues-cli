@@ -2,7 +2,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { PRIORITIES, STATUSES } from "../../core/issue.js";
 import { isInside } from "../claude-sessions.js";
-import { listedGroups } from "./groups.js";
+import { listedGroups, selectableRows } from "./groups.js";
 import { createPublisher } from "./publisher.js";
 import { createSetup } from "./setup.js";
 import { issueTabs } from "./tabs.js";
@@ -39,7 +39,9 @@ export function createPanel({
     agentsProblem: null,
     hasAdapter: Boolean(adapter),
     adapterProblem: null,
+    collapsedGroups: new Set(),
     selectedId: null,
+    selectedGroupId: null,
     detail: null,
     menu: null,
     confirm: null,
@@ -82,7 +84,6 @@ export function createPanel({
     if (visible) publisher.show(shownIssue());
   }
 
-  const listedIssues = () => listedGroups(state).flatMap((group) => group.issues);
   const isCurrent = (repository) => state.repository?.commonFolder === repository.commonFolder;
 
   function notify(tone, text) {
@@ -97,9 +98,22 @@ export function createPanel({
     paint();
   }
 
+  // Selects an issue, a collapsed group's heading, or nothing.
+  const select = ({ issueId = null, groupId = null } = {}) =>
+    Object.assign(state, { selectedId: issueId, selectedGroupId: groupId });
+
+  const isSelected = ({ issueId = null, groupId = null }) =>
+    issueId === state.selectedId && groupId === state.selectedGroupId;
+
+  const holdsSelectedIssue = ({ issues }) => issues.some(({ id }) => id === state.selectedId);
+
+  // An issue that moved into a collapsed group gives the selection to that group's heading.
   function keepSelectionListed() {
-    const listed = listedIssues();
-    if (!listed.some((issue) => issue.id === state.selectedId)) state.selectedId = listed[0]?.id ?? null;
+    const groups = listedGroups(state);
+    const rows = selectableRows(groups);
+    if (rows.some(isSelected)) return;
+    const hidingGroup = groups.find(holdsSelectedIssue);
+    select(hidingGroup ? { groupId: hidingGroup.id } : rows[0]);
   }
 
   async function refreshTrackerKind(repository) {
@@ -205,7 +219,9 @@ export function createPanel({
       leftoversProblem: null,
       agents: new Map(),
       agentsProblem: null,
+      collapsedGroups: new Set(),
       selectedId: null,
+      selectedGroupId: null,
       detail: null,
       menu: null,
       confirm: null,
@@ -324,7 +340,8 @@ export function createPanel({
 
   async function openDetail(issueId) {
     listScroll = state.scroll;
-    Object.assign(state, { selectedId: issueId, detail: { issueId, issue: null }, scroll: 0, notice: null });
+    select({ issueId });
+    Object.assign(state, { detail: { issueId, issue: null }, scroll: 0, notice: null });
     paint();
     const { repository, detail } = state;
     try {
@@ -407,12 +424,28 @@ export function createPanel({
   }
 
   function moveSelection(step) {
-    const listed = listedIssues();
-    const index = listed.findIndex((issue) => issue.id === state.selectedId);
-    const next = listed[Math.max(0, Math.min(listed.length - 1, index + step))];
-    if (next) state.selectedId = next.id;
+    const rows = selectableRows(listedGroups(state));
+    const index = rows.findIndex(isSelected);
+    const next = rows[Math.max(0, Math.min(rows.length - 1, index + step))];
+    if (next) select(next);
     paint();
   }
+
+  function toggleGroup(isToggled) {
+    const group = listedGroups(state).find(isToggled);
+    if (!group) return;
+    if (group.collapsed) {
+      state.collapsedGroups.delete(group.id);
+      select({ issueId: group.issues[0].id });
+    } else {
+      state.collapsedGroups.add(group.id);
+      select({ groupId: group.id });
+    }
+    paint();
+  }
+
+  const toggleSelectedGroup = () =>
+    toggleGroup((group) => group.id === state.selectedGroupId || holdsSelectedIssue(group));
 
   function moveMenu(step) {
     const { menu } = state;
@@ -449,11 +482,18 @@ export function createPanel({
     state.menu = null;
     paint();
   };
-  const openSelected = () => state.selectedId && openDetail(state.selectedId);
+  const openSelected = () => (state.selectedId ? openDetail(state.selectedId) : toggleSelectedGroup());
   const setupChoice = { ...steps(setup.move, () => 5), enter: () => setup.choose(), r: refresh, q: quit };
   const scrollText = steps(scrollBy, () => Math.max(1, frame.room - 1));
   const KEYS = {
-    list: { ...shared, ...steps(moveSelection, () => 5), enter: openSelected, right: openSelected, l: openSelected },
+    list: {
+      ...shared,
+      ...steps(moveSelection, () => 5),
+      " ": toggleSelectedGroup,
+      enter: openSelected,
+      right: openSelected,
+      l: openSelected,
+    },
     detail: {
       ...shared,
       ...scrollText,
@@ -489,6 +529,7 @@ export function createPanel({
     if (state.confirm) return answerConfirm(null);
     const target = frame.lines[row]?.target;
     if (target?.issueId) return openDetail(target.issueId);
+    if (target?.groupId) return toggleGroup(({ id }) => id === target.groupId);
     if (target?.value !== undefined) return setProperty(state.menu, target.value);
     if (target?.option !== undefined) return setup.choose(target.option);
   }

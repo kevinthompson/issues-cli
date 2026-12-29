@@ -66,17 +66,16 @@ function drawParts(parts, columns) {
     .join("");
 }
 
-function groupHeading({ id, label, issues }, tints, columns) {
-  const start = `${" ".repeat(LIST_INDENT)}${statusIcon(GROUP_ICON_STATUSES[id] ?? id).icon} `;
+function groupHeading({ id, label, issues, collapsed }, { tints, selected }, columns) {
+  const start = `${collapsed ? "▸" : "▾"} ${statusIcon(GROUP_ICON_STATUSES[id] ?? id).icon} `;
   const count = `  ${issues.length}`;
   const name = truncate(label, columns - width(start) - width(count));
   const heading = [
     [bold, `${start}${name}`],
     [dim, count],
   ];
-  return line(
-    filledRow(id === "in-progress" ? tints.inProgressHeading : tints.heading, drawParts(heading, columns), columns),
-  );
+  const tint = id === "in-progress" ? tints.inProgressHeading : tints.heading;
+  return line(filledRow(selected ? tints.selection : tint, drawParts(heading, columns), columns), { groupId: id });
 }
 
 // The labels give way first, then the ID, then the agent's word, so that its dot always shows.
@@ -120,14 +119,17 @@ function issueLines(issue, { issues, activity, problems, selectionCodes }, colum
 }
 
 function listContent(state, columns) {
-  const { issues, selectedId, agents } = state;
+  const { issues, selectedId, selectedGroupId, agents } = state;
   const tints = state.tints ?? WITHOUT_TINTS;
   const problemsById = new Map(shownLeftovers(state).map(({ issue, problems }) => [issue.id, problems]));
   const lines = issues.length ? [] : message("No open issues", columns);
   let focus = [0, 0];
   for (const group of listedGroups(state)) {
     if (lines.length) lines.push(line());
-    lines.push(groupHeading(group, tints, columns));
+    const headingSelected = group.id === selectedGroupId;
+    if (headingSelected) focus = [lines.length, lines.length + 1];
+    lines.push(groupHeading(group, { tints, selected: headingSelected }, columns));
+    if (group.collapsed) continue;
     for (const issue of group.issues) {
       const activity = agents.get(issue.branch)?.activity;
       const problems = problemsById.get(issue.id) ?? [];
@@ -351,7 +353,9 @@ function hintsFor(state) {
     const scroll = state.detail.issue ? [["↑↓", "scroll"]] : [];
     return [...scroll, ["esc", "back"], ...issueActions, ...always];
   }
-  return state.selectedId ? [["↑↓", "select"], ["enter", "open"], ...issueActions, ...always] : always;
+  if (state.selectedGroupId) return [["↑↓", "select"], ["space", "expand"], ...always];
+  if (!state.selectedId) return always;
+  return [["↑↓", "select"], ["enter", "open"], ["space", "collapse"], ...issueActions, ...always];
 }
 
 const padTo = (text, columns) => " ".repeat(Math.max(0, columns - width(text)));

@@ -13,8 +13,15 @@ export function shownLeftovers({ issues, leftovers }) {
   return leftovers.filter(({ issue }) => !openIds.has(issue.id));
 }
 
-export function listedGroups({ issues, leftovers }) {
+export function listedGroups({ issues, leftovers, collapsedGroups }) {
   const leftoverIssues = shownLeftovers({ issues, leftovers }).map(({ issue }) => issue);
   const leftoverGroup = { id: "leftovers", label: "Finished, with a worktree", issues: leftoverIssues };
-  return [...openGroups(issues ?? []), ...(leftoverIssues.length ? [leftoverGroup] : [])];
+  const groups = [...openGroups(issues ?? []), ...(leftoverIssues.length ? [leftoverGroup] : [])];
+  return groups.map((group) => ({ ...group, collapsed: collapsedGroups.has(group.id) }));
 }
+
+// What can be selected, in the order it's listed: a collapsed group's heading, or an expanded group's issues.
+export const selectableRows = (groups) =>
+  groups.flatMap(({ id, collapsed, issues }) =>
+    collapsed ? [{ groupId: id }] : issues.map((issue) => ({ issueId: issue.id })),
+  );
