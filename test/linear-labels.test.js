@@ -86,14 +86,28 @@ test("lists the team's labels, without the groups that hold them", async (t) => 
   assert.deepEqual(labelTeams, ["WEB"]);
 });
 
-test("adds and removes labels one at a time by the IDs of the issue's team, keeping its others", async (t) => {
+test("removes, then adds labels one at a time by the IDs of the issue's team, keeping its others", async (t) => {
   const { tracker, issue, mutations, labelTeams } = await trackerWith(t);
-  await tracker.update(issue, { addLabels: ["cloud-agent > one-shot"], removeLabels: ["Bug"] });
+  await tracker.update(issue, {
+    addLabels: ["cloud-agent > one-shot"],
+    removeLabels: ["cloud-agent > plan"],
+  });
   assert.deepEqual(labelTeams, ["team-1"]);
   assert.deepEqual(mutations, [
+    { mutation: "issueRemoveLabel", id: "uuid-1", labelId: "label-plan" },
     { mutation: "issueAddLabel", id: "uuid-1", labelId: "label-one-shot" },
-    { mutation: "issueRemoveLabel", id: "uuid-1", labelId: "label-bug" },
   ]);
+});
+
+test("lists the labels an issue's own team has, and which group each is in", async (t) => {
+  const { tracker, issue, labelTeams } = await trackerWith(t);
+  assert.equal((await tracker.labels(issue)).length, 4);
+  assert.deepEqual(await tracker.labelParts(issue), {
+    "cloud-agent > one-shot": { group: "cloud-agent", value: "one-shot" },
+    "cloud-agent > plan": { group: "cloud-agent", value: "plan" },
+    "experiments > one-shot": { group: "experiments", value: "one-shot" },
+  });
+  assert.deepEqual(labelTeams, ["team-1"]);
 });
 
 test("refuses a name with no matching label, naming it and changing nothing", async (t) => {

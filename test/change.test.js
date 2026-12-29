@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stubHostCountingAnnouncements } from "./support/host.js";
-import { ChangeRefusal, editIssueText, setIssueStatus, startIssue } from "../cli/change.js";
+import { ChangeRefusal, editIssueText, saveIssueLabels, setIssueStatus, startIssue } from "../cli/change.js";
 
 // A tracker holding the issue "#1" that records each update and start, and counts the change announcements.
 function recordingTracker(t, overrides = {}) {
@@ -110,3 +110,14 @@ for (const [name, current, edits, reason] of [
     assert.equal(counts.announcements, 0);
   });
 }
+
+test("saveIssueLabels keeps a label added meanwhile, and skips one already added or removed", async (t) => {
+  const labels = ["ui", "added elsewhere"];
+  const { tracker, calls, counts } = recordingTracker(t, { get: async () => ({ id: "#1", labels }) });
+  const changes = { addLabels: ["ui", "docs"], removeLabels: ["removed elsewhere"], createLabels: false };
+  await saveIssueLabels(tracker, "#1", changes);
+  assert.deepEqual(calls, [{ update: "#1", addLabels: ["docs"], removeLabels: [], createLabels: false }]);
+  await saveIssueLabels(tracker, "#1", { ...changes, addLabels: ["ui"] });
+  assert.equal(calls.length, 1);
+  assert.equal(counts.announcements, 1);
+});

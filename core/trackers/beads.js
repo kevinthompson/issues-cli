@@ -267,17 +267,18 @@ export async function beadsTracker({ root: projectRoot, on }) {
   }
 
   // Beads keeps no list of labels apart from its issues', and `bd label add` takes any name, so the labels on
-  // some issue are the ones it has.
+  // some issue are the ones it has. createLabels accepts others to add.
   /**
    * @param {Issue} issue
    * @param {string[]} addLabels
    * @param {string[]} removeLabels
+   * @param {boolean} createLabels
    */
-  async function changeLabels(issue, addLabels, removeLabels) {
+  async function changeLabels(issue, addLabels, removeLabels, createLabels) {
     /** @type {{ label: string }[]} */
     const entries = (await bd(["label", "list-all"])) ?? [];
     const known = entries.map((entry) => entry.label);
-    refuseUnknownLabels([...addLabels, ...removeLabels], known, "Beads");
+    refuseUnknownLabels(createLabels ? removeLabels : [...addLabels, ...removeLabels], known, "Beads");
     for (const label of addLabels) await bd(["label", "add", issue.id, label]);
     for (const label of removeLabels) await bd(["label", "remove", issue.id, label]);
   }
@@ -347,10 +348,20 @@ export async function beadsTracker({ root: projectRoot, on }) {
     // overwritten. Order has nowhere to go.
     async update(
       issue,
-      { status, priority, title, body, addLabels = [], removeLabels = [], addBlockers = [], removeBlockers = [] },
+      {
+        status,
+        priority,
+        title,
+        body,
+        addLabels = [],
+        removeLabels = [],
+        createLabels = false,
+        addBlockers = [],
+        removeBlockers = [],
+      },
     ) {
       if (status !== undefined && !toBeads[status]) throw new Error(`Beads issues can't be set to ${status}`);
-      if (addLabels.length || removeLabels.length) await changeLabels(issue, addLabels, removeLabels);
+      if (addLabels.length || removeLabels.length) await changeLabels(issue, addLabels, removeLabels, createLabels);
       if (addBlockers.length || removeBlockers.length) await changeBlockers(issue, addBlockers, removeBlockers);
       if (title !== undefined || body !== undefined) {
         const current = await get(issue.id);

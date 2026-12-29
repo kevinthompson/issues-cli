@@ -19,17 +19,20 @@
 //   tracker.search(words)       → up to 20 Issues in any unfinished status, across the whole Linear team, GitHub
 //                                 repository or Beads database, whose title or body contains any of the words, ranked
 //                                 as search.js says, their bodies loaded
-//   tracker.labels()            → the names of the labels issues can take, as issue.labels names them, for
-//                                 Linear (its team's) and GitHub; Beads has none to choose from
+//   tracker.labels(issue)       → the names of the labels the issue can take, or without one any issue, as
+//                                 issue.labels names them, for Linear (the issue's team's, or its own team's) and
+//                                 GitHub; Beads has none to choose from
+//   tracker.labelParts(issue)   → issue.labelParts for every label in a group that the issue can take, for Linear
 //   tracker.update(issue, f)    → saves any of { status, priority, order, title, body, addLabels,
-//                                 removeLabels, addBlockers, removeBlockers }
+//                                 removeLabels, createLabels, addBlockers, removeBlockers }
 //                                 (status: one of STATUSES in issue.js; title: one line of text; body: Markdown;
 //                                 a title or body is refused if it changed since `issue` was read, and given both,
 //                                 neither is saved when either one changed; a new title leaves the issue on the
 //                                 branch it had when that branch exists here or on origin, as kept-branches.js
 //                                 says; addLabels and removeLabels: arrays of label names,
 //                                 changing only those labels, and refused, changing nothing, when the tracker
-//                                 has no label by one of the names; addBlockers and removeBlockers: arrays of
+//                                 has no label by one of the names; createLabels: true has Beads take any name in
+//                                 addLabels, as create does; addBlockers and removeBlockers: arrays of
 //                                 issue IDs recorded as blocking the issue or no longer blocking it, changing only
 //                                 those relations, and refused, changing nothing, when the tracker has no issue by
 //                                 one of the IDs or one to remove doesn't block it)
@@ -151,6 +154,7 @@
  * @property {string} [body]
  * @property {string[]} [addLabels]
  * @property {string[]} [removeLabels]
+ * @property {boolean} [createLabels]
  * @property {string[]} [addBlockers]
  * @property {string[]} [removeBlockers]
  */
@@ -182,7 +186,8 @@
  * @property {(scopeId?: string) => string[]} [deferred]
  * @property {(id: string) => Promise<Issue | null>} get
  * @property {(words: string[]) => Promise<Issue[]>} search
- * @property {() => Promise<string[]>} [labels]
+ * @property {(issue?: Issue) => Promise<string[]>} [labels]
+ * @property {(issue: Issue) => Promise<Record<string, LabelParts>>} [labelParts]
  * @property {(issue: Issue, changes: IssueChanges) => Promise<void>} update
  * @property {(issue: Issue) => Promise<void>} start
  * @property {(fields: NewIssue) => Promise<CreatedIssue>} create

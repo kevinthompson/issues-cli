@@ -83,6 +83,7 @@ A background session can clean up the worktree it runs in. The command makes its
 | `esc`              | Go back                                                    |
 | `s`                | Set the issue's status                                     |
 | `p`                | Set the issue's priority, in a tracker that has them       |
+| `t`                | Turn the issue's labels on and off                         |
 | `e`                | Edit the issue's title and description in your editor      |
 | `w`                | Open the issue's agent, or start it (needs a terminal app) |
 | `c`                | Clean up a finished issue's worktree                       |
@@ -112,6 +113,8 @@ The headings and the selection are tinted to suit the terminal's background, whi
 An open issue shows its properties, its description and its comments. Headings, lists, code blocks, inline code, bold text and links in its Markdown are formatted, and the rest is shown as typed. A link's address follows its text, and with `NO_COLOR` set, inline code keeps its backticks.
 
 An issue whose worktree has a [Claude Code](https://code.claude.com) session in it shows `● working`, or `● waiting` when a background session is waiting for you. While an issue is open, it's published as `publish-open` does. Quitting while an action is running gives the terminal back at once, and the process ends when the action is done.
+
+`t` opens a menu of the labels the issue can have, with its own checked. `space` or a click turns one on or off, and turning on a Linear label turns off the other from its group. `enter` saves every change, and `esc` cancels them. Beads has no list of labels, so its menu has the issue's and those on the listed issues, and `n` there types a new one.
 
 `e` opens the issue in the editor `$VISUAL` names, or else `$EDITOR`, as a Markdown file: the title on the first line, a blank line, then the description. Save and quit to save what you changed, or quit without changing anything to leave the issue as it is. The editor can have arguments, and one with a window of its own needs the one that makes it wait, as in `code --wait`. When the TUI's environment sets neither variable, or its `PATH` lacks the editor, your login shell's are used.
 

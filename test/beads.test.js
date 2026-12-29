@@ -447,6 +447,12 @@ describe("Beads tracker labels", () => {
     assert.deepEqual(labelCommands(), []);
   });
 
+  test("adds a label no issue has when asked to create it", async (t) => {
+    const { tracker, labelCommands } = await labelTracker(t, []);
+    await tracker.update({ id: "bd-1", labels: [] }, { addLabels: ["urgent"], createLabels: true });
+    assert.deepEqual(labelCommands(), [["label", "add", "bd-1", "urgent"]]);
+  });
+
   test("has no list of labels to choose from", async (t) => {
     const { tracker } = await labelTracker(t, []);
     assert.equal(tracker.labels, undefined);

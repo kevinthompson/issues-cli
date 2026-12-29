@@ -3,10 +3,11 @@ import { homedir } from "node:os";
 import { stripVTControlCharacters } from "node:util";
 import { PRIORITIES, STATUS_LABELS, waitingIssues } from "../../core/issue.js";
 import { listedGroups, shownLeftovers } from "./groups.js";
+import { isLabelMenu } from "./label-menu.js";
 import { markdownLines } from "./markdown.js";
 import { setupOptions, trackerName } from "./setup.js";
 import { blue, bold, cyan, dim, green, magenta, normal, red, RESET, yellow } from "./styles.js";
-import { clean, drawn, paragraph, truncate, width, wrap, wrapParts } from "./text.js";
+import { clean, drawn, paragraph, truncate, truncateStart, width, wrap, wrapParts } from "./text.js";
 
 const UNDERLINED = "4";
 const INVERSE = "7";
@@ -240,6 +241,30 @@ function menuContent({ menu }, columns) {
   return { lines, focus: [menu.selected + 2, menu.selected + 3] };
 }
 
+function newLabelLine(typed, columns) {
+  const prompt = truncate(" New label: ", Math.floor(columns / 2));
+  const text = truncateStart(typed, columns - width(prompt) - 1);
+  return line(`${prompt}${text}${filledRow(INVERSE, "", 1)}`);
+}
+
+function labelMenuContent({ menu, repository }, columns) {
+  const { issueId, names, saved, on, takesNew, typed, selected } = menu;
+  const lines = [line(bold(truncate(`Set labels of ${clean(issueId)}`, columns))), line()];
+  if (!names) return { lines: [...lines, ...message("Loading labels…", columns)] };
+  if (takesNew && !saved.length) lines.push(...message(`${clean(issueId)} has no labels`, columns), line());
+  if (!takesNew && !names.length) lines.push(...message(`${clean(repository.name)} has no labels`, columns));
+  const first = lines.length;
+  names.forEach((name, index) => {
+    const text = truncate(` ${on.has(name) ? "☑" : "☐"} ${clean(name)}`, columns);
+    const target = { label: name };
+    const isSelected = index === selected && typed === null;
+    lines.push(isSelected ? selectedLine(text, columns, target) : line(text, target));
+  });
+  if (typed !== null) lines.push(newLabelLine(typed, columns));
+  const focused = typed === null ? first + selected : lines.length - 1;
+  return { lines, focus: names.length || typed !== null ? [focused, focused + 1] : undefined };
+}
+
 const problemContent = ({ message, details }, columns, noColor) => ({
   lines: [
     ...wrap(clean(message), columns).map((text) => line(red(text))),
@@ -286,6 +311,7 @@ function setupMode({ problem, teams }) {
 
 export function modeOf({ confirm, menu, setup, detail }) {
   if (confirm) return "confirm";
+  if (isLabelMenu(menu)) return menu.typed === null ? "labels" : "typing";
   if (menu) return "menu";
   if (setup) return setupMode(setup);
   return detail ? "detail" : "list";
@@ -304,6 +330,7 @@ export function activeIssue(state) {
 function content(state, columns) {
   if (!state.folder) return { lines: message("Loading issues…", columns) };
   if (!state.repository) return noRepositoryContent(state, columns);
+  if (isLabelMenu(state.menu)) return labelMenuContent(state, columns);
   if (state.menu) return menuContent(state, columns);
   if (state.setup) return setupContent(state, columns);
   if (state.detail) return detailContent(state, columns);
@@ -319,11 +346,24 @@ function issueActionHints(state) {
   return [
     ["s", "status"],
     ...(state.prioritized ? [["p", "priority"]] : []),
+    ["t", "labels"],
     ["e", "edit"],
     ...(offersAgent ? [["w", hasAgent ? "open agent" : "start"]] : []),
     ...(isLeftover ? [["c", "clean up"]] : []),
   ];
 }
+
+const labelMenuHints = ({ names, takesNew }) => [
+  ...(names?.length
+    ? [
+        ["↑↓", "select"],
+        ["space", "on/off"],
+      ]
+    : []),
+  ...(takesNew ? [["n", "new label"]] : []),
+  ...(names?.length ? [["enter", "save"]] : []),
+  ["esc", "cancel"],
+];
 
 function hintsFor(state) {
   const mode = modeOf(state);
@@ -336,6 +376,12 @@ function hintsFor(state) {
     return [
       ["↑↓", "select"],
       ["enter", "set"],
+      ["esc", "cancel"],
+    ];
+  if (mode === "labels") return labelMenuHints(state.menu);
+  if (mode === "typing")
+    return [
+      ["enter", "add"],
       ["esc", "cancel"],
     ];
   if (!state.repository) return [["q", "close"]];

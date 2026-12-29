@@ -30,6 +30,8 @@ const KEY_NAMES = {
   "\n": "enter",
   "\x1b": "escape",
   "\x03": "interrupt",
+  "\x7f": "backspace",
+  "\b": "backspace",
 };
 const WHEEL = { 64: "wheelup", 65: "wheeldown" };
 
