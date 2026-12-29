@@ -1,4 +1,4 @@
-// `issues tui`: the issues panel, which lists a repository's issues, shows one, sets its status or priority, edits its
+// `issues tui`: the issues panel, which lists a repository's issues, shows one, sets its status, priority or labels, edits its
 // title and description, cleans up a finished one's worktree and sets up a tracker. It takes over the terminal it runs
 // in, hands it to the person's editor while they edit, and ends the process when it closes. panel.js holds its state,
 // keys and clicks, and view.js draws it.

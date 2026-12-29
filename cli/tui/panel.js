@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { PRIORITIES, STATUSES } from "../../core/issue.js";
 import { isInside } from "../claude-sessions.js";
 import { listedGroups, selectableRows } from "./groups.js";
+import { createLabelMenu } from "./label-menu.js";
 import { createPublisher } from "./publisher.js";
 import { createSetup } from "./setup.js";
 import { issueTabs } from "./tabs.js";
@@ -59,6 +60,7 @@ export function createPanel({
   let latestRefresh = 0;
   let seenChange = 0;
   let listScroll = 0;
+  let scrollBehindMenu = 0;
   let visible = true;
   let closed = false;
   let latestAction = Promise.resolve();
@@ -297,7 +299,7 @@ export function createPanel({
 
   const setProperty = ({ issueId, property }, value) => {
     const { root } = state.repository;
-    state.menu = null;
+    closeMenu();
     return work(`Setting ${property} of ${issueId}…`, async () => {
       await PROPERTY_SETTERS[property](root, issueId, value);
       return `${capitalized(property)} of ${issueId} set`;
@@ -358,15 +360,32 @@ export function createPanel({
     paint();
   }
 
+  function showMenu(menu) {
+    scrollBehindMenu = state.scroll;
+    Object.assign(state, { menu, scroll: 0 });
+    paint();
+  }
+
+  function closeMenu() {
+    Object.assign(state, { menu: null, scroll: scrollBehindMenu });
+    paint();
+  }
+
   function openMenu(property, values) {
     const issue = activeIssue(state);
     if (!issue || state.working) return;
-    state.menu = { issueId: issue.id, property, values, selected: Math.max(0, values.indexOf(issue[property])) };
-    paint();
+    showMenu({ issueId: issue.id, property, values, selected: Math.max(0, values.indexOf(issue[property])) });
   }
 
   const openStatusMenu = () => openMenu("status", STATUSES);
   const openPriorityMenu = () => state.prioritized && openMenu("priority", PRIORITY_VALUES);
+
+  const labelMenu = createLabelMenu({ state, tracker, work, paint, notify, showMenu, closeMenu });
+
+  function openLabelMenu() {
+    const issue = activeIssue(state);
+    if (issue && !state.working) return labelMenu.open(issue);
+  }
 
   function openAgentOrAskToStart() {
     const issue = activeIssue(state);
@@ -461,6 +480,7 @@ export function createPanel({
   const shared = {
     s: openStatusMenu,
     p: openPriorityMenu,
+    t: openLabelMenu,
     e: editText,
     w: openAgentOrAskToStart,
     c: askToCleanUp,
@@ -478,13 +498,10 @@ export function createPanel({
     pagedown: () => move(page()),
   });
   const chooseSelected = () => setProperty(state.menu, state.menu.values[state.menu.selected]);
-  const closeMenu = () => {
-    state.menu = null;
-    paint();
-  };
   const openSelected = () => (state.selectedId ? openDetail(state.selectedId) : toggleSelectedGroup());
   const setupChoice = { ...steps(setup.move, () => 5), enter: () => setup.choose(), r: refresh, q: quit };
-  const scrollText = steps(scrollBy, () => Math.max(1, frame.room - 1));
+  const screenful = () => Math.max(1, frame.room - 1);
+  const scrollText = steps(scrollBy, screenful);
   const KEYS = {
     list: {
       ...shared,
@@ -507,6 +524,14 @@ export function createPanel({
       escape: closeMenu,
       q: closeMenu,
     },
+    labels: {
+      ...steps(labelMenu.move, screenful),
+      " ": () => labelMenu.toggle(),
+      n: labelMenu.startTyping,
+      enter: labelMenu.save,
+      escape: closeMenu,
+      q: closeMenu,
+    },
     trackers: setupChoice,
     teams: { ...setupChoice, escape: setup.back },
     problem: { ...scrollText, escape: setup.back, r: refresh, q: quit },
@@ -522,7 +547,9 @@ export function createPanel({
   function press(key) {
     if (key === "interrupt") return quit();
     const mode = modeOf(state);
-    return mode === "confirm" ? answerConfirm(key) : KEYS[mode][key]?.();
+    if (mode === "confirm") return answerConfirm(key);
+    if (mode === "typing") return labelMenu.type(key);
+    return KEYS[mode][key]?.();
   }
 
   function click(row) {
@@ -531,6 +558,7 @@ export function createPanel({
     if (target?.issueId) return openDetail(target.issueId);
     if (target?.groupId) return toggleGroup(({ id }) => id === target.groupId);
     if (target?.value !== undefined) return setProperty(state.menu, target.value);
+    if (target?.label !== undefined) return labelMenu.toggle(target.label);
     if (target?.option !== undefined) return setup.choose(target.option);
   }
 

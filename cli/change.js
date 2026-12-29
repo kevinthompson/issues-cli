@@ -1,6 +1,6 @@
 // Changes an issue through its tracker for `issues status`, `issues start`, `issues edit`, `issues check`,
 // `issues label`, `issues blockers`, `issues priority`, `issues title` and `issues comment`, or creates one for
-// `issues create`, or saves the title and body edited in the TUI, then announces the change, so a change made from a
+// `issues create`, or saves the title, body and labels edited in the TUI, then announces the change, so a change made from a
 // Claude session shows at once without the hook that watches gh, bd and Linear's MCP calls. Each throws a
 // ChangeRefusal, having changed nothing, for a read-only tracker, an unknown issue, a status the tracker can't set, a
 // priority on a tracker without them, a title that is blank or has a line break, a body that changed since its caller
@@ -79,6 +79,15 @@ export async function checkIssueItems(tracker, id, { keepUnchecked = [] } = {}) 
 
 export const changeIssueLabels = (tracker, id, { addLabels, removeLabels }) =>
   changeIssue(tracker, id, (issue) => tracker.update(issue, { addLabels, removeLabels }));
+
+// Saves the labels a person turned on and off, leaving out those that someone else has added or removed meanwhile.
+export const saveIssueLabels = (tracker, id, { addLabels, removeLabels, createLabels }) =>
+  changeIssue(tracker, id, async (issue) => {
+    const added = addLabels.filter((name) => !issue.labels.includes(name));
+    const removed = removeLabels.filter((name) => issue.labels.includes(name));
+    if (!added.length && !removed.length) return UNCHANGED;
+    await tracker.update(issue, { addLabels: added, removeLabels: removed, createLabels });
+  });
 
 export const changeIssueBlockers = (tracker, id, { addBlockers, removeBlockers }) =>
   changeIssue(tracker, id, (issue) => tracker.update(issue, { addBlockers, removeBlockers }));

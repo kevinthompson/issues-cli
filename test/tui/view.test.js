@@ -47,6 +47,20 @@ test("every frame fills the pane exactly and no line is wider than it", () => {
       detail: { issueId: "#1", issue: { ...issues[1], body: "# Goal\n\n  - item\n\n" + "x".repeat(90) } },
     }),
     state({ issues, menu: { issueId: "#1", property: "status", values: ["todo", "done"], selected: 1 } }),
+    state({
+      issues,
+      menu: {
+        property: "labels",
+        issueId: "#1",
+        names: ["界 a label with a long name", "bug"],
+        saved: [],
+        on: new Set(["bug"]),
+        groups: {},
+        takesNew: true,
+        typed: "界 a new label with a long name",
+        selected: 0,
+      },
+    }),
     state({ issues, selectedId: "#1", confirm: { question: "Start work on #1?", action: "start" } }),
     state({
       issues,
@@ -216,13 +230,14 @@ test("the list's hints line up in as many columns as fit", () => {
   assert.deepEqual(hints(list, 36), [
     "↑↓    select    enter open",
     "space collapse  s     status",
-    "e     edit      w     start",
-    "r     refresh   q     close",
+    "t     labels    e     edit",
+    "w     start     r     refresh",
+    "q     close",
   ]);
-  assert.deepEqual(hints(list, 84), [
-    "↑↓ select  enter open  space collapse  s status  e edit  w start  r refresh  q close",
+  assert.deepEqual(hints(list, 94), [
+    "↑↓ select  enter open  space collapse  s status  t labels  e edit  w start  r refresh  q close",
   ]);
-  assert.equal(hints(list, 83).length, 2);
+  assert.equal(hints(list, 93).length, 2);
 });
 
 test("a hint's key is bold and its action dim", () => {
@@ -232,9 +247,9 @@ test("a hint's key is bold and its action dim", () => {
 test("an open issue, the status menu and the start confirmation use the same grid", () => {
   const detail = { issueId: "#1", issue: issue("#1") };
   assert.deepEqual(hints({ detail }, 36), [
-    "↑↓ scroll  esc back   s status",
-    "e  edit    w   start  r refresh",
-    "q  close",
+    "↑↓ scroll   esc back   s status",
+    "t  labels   e   edit   w start",
+    "r  refresh  q   close",
   ]);
   assert.deepEqual(hints({ ...list, menu: { issueId: "#1", property: "status", values: ["todo"], selected: 0 } }, 24), [
     "↑↓  select  enter set",
@@ -253,6 +268,7 @@ test("a pane too narrow to line up the hints splits only those wider than it", (
     "space",
     "collapse",
     "s status",
+    "t labels",
     "e edit",
     "w start",
     "r refresh",

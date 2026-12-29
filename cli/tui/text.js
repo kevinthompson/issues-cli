@@ -33,6 +33,13 @@ export function truncate(text, columns) {
   return columns < 1 ? "" : `${takeColumns(text, columns - 1)}…`;
 }
 
+// Cuts off the start rather than the end, for text the person is typing.
+export function truncateStart(text, columns) {
+  const characters = [...text];
+  while (width(characters.join("")) > columns) characters.shift();
+  return characters.join("");
+}
+
 export function wrap(text, columns, maxLines = Infinity) {
   const room = Math.max(2, columns);
   const lines = [];

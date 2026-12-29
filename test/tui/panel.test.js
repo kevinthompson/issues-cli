@@ -18,6 +18,7 @@ async function openPanel(overrides = {}) {
     showIssue: async (_, id) => issue(id, { body: `Body of ${id}` }),
     setStatus: async (...args) => calls.push(["status", ...args]),
     setPriority: async (...args) => calls.push(["priority", ...args]),
+    setLabels: async (...args) => calls.push(["labels", ...args]),
     openWorktree: async (...args) => {
       calls.push(["worktree", ...args]);
       return { path: "/worktree" };
@@ -249,6 +250,117 @@ test("priority isn't offered, and its key does nothing, when the tracker has non
   const before = screen();
   await panel.press("p");
   assert.equal(screen(), before);
+});
+
+const listLabels = async () => ({ issueLabels: ["bug"], names: ["ui", "bug", "docs"], groups: {} });
+
+test("labels turned on and off are saved together, and only those the person changed", async () => {
+  const { panel, calls, screen } = await openPanel({ tracker: { listLabels } });
+  await panel.press("t");
+  assert.match(screen(), /☑ bug[^]*☐ docs[^]*☐ ui/);
+  await panel.press(" ");
+  await panel.click(rowOf(screen(), "ui"));
+  await panel.press("up");
+  await panel.press(" ");
+  await panel.press(" ");
+  assert.deepEqual(calls, []);
+  await panel.press("enter");
+  assert.deepEqual(calls, [
+    ["labels", "/web", "#1", { addLabels: ["ui"], removeLabels: ["bug"], createLabels: false }],
+  ]);
+  assert.match(screen(), /Labels of #1 set/);
+});
+
+test("escape, and saving without a change, leave the labels alone", async () => {
+  const { panel, calls, screen } = await openPanel({ tracker: { listLabels } });
+  await panel.press("t");
+  await panel.press(" ");
+  await panel.press("escape");
+  await panel.press("t");
+  await panel.press(" ");
+  await panel.press(" ");
+  await panel.press("enter");
+  assert.deepEqual(calls, []);
+  assert.match(screen(), /Title of #1/);
+});
+
+test("the label menu can be closed while its labels load, and stays closed", async () => {
+  const loading = Promise.withResolvers();
+  const { panel, screen } = await openPanel({ tracker: { listLabels: () => loading.promise } });
+  const opened = panel.press("t");
+  assert.match(screen(), /Loading labels/);
+  for (const key of [" ", "n", "down", "enter"]) await panel.press(key);
+  await panel.press("escape");
+  loading.resolve(await listLabels());
+  await opened;
+  assert.match(screen(), /Title of #1/);
+});
+
+test("labels that can't be loaded or saved show the reason, and the panel still takes keys", async () => {
+  const fail = async () => {
+    throw new Error("no connection");
+  };
+  for (const tracker of [{ listLabels: fail }, { listLabels, setLabels: fail }]) {
+    const { panel, screen } = await openPanel({ tracker });
+    await panel.press("t");
+    if (tracker.setLabels) {
+      await panel.press(" ");
+      await panel.press("enter");
+    }
+    assert.match(screen(), /no connection/);
+    await panel.press("enter");
+    assert.match(screen(), /Body of #1/);
+  }
+});
+
+test("turning on a label turns off the other from its group", async () => {
+  const names = ["bug", "size > large", "size > small"];
+  const groups = { "size > large": "size", "size > small": "size" };
+  const { panel, calls } = await openPanel({
+    tracker: { listLabels: async () => ({ issueLabels: ["bug", "size > large"], names, groups }) },
+  });
+  await panel.press("t");
+  await panel.press("pagedown");
+  await panel.press(" ");
+  await panel.press("enter");
+  assert.deepEqual(calls, [
+    ["labels", "/web", "#1", { addLabels: ["size > small"], removeLabels: ["size > large"], createLabels: false }],
+  ]);
+});
+
+test("without a list of labels, the listed issues' are offered and a new one can be typed", async () => {
+  const { panel, calls, screen } = await openPanel({
+    tracker: {
+      listIssues: async () => [issue("#1"), issue("#2", { labels: ["ui"] })],
+      listLabels: async () => ({ issueLabels: [], names: null, groups: {} }),
+    },
+  });
+  await panel.press("t");
+  assert.match(screen(), /#1 has no labels[^]*☐ ui/);
+  await panel.press("n");
+  for (const key of ["q", "x", "backspace", " ", "n", "up", "\x1b[H", "j"]) await panel.press(key);
+  assert.match(screen(), /New label: q nj/);
+  await panel.press("enter");
+  assert.match(screen(), /☑ q nj[^]*☐ ui/);
+  await panel.press("n");
+  await panel.press("z");
+  await panel.press("escape");
+  await panel.press("enter");
+  assert.deepEqual(calls, [["labels", "/web", "#1", { addLabels: ["q nj"], removeLabels: [], createLabels: true }]]);
+});
+
+test("a repository without labels says so, and a long list scrolls with the selection", async () => {
+  const labelsNamed = (names) => ({ listLabels: async () => ({ issueLabels: [], names, groups: {} }) });
+  const empty = await openPanel({ tracker: labelsNamed([]) });
+  await empty.panel.press("t");
+  assert.match(empty.screen(), /web has no labels/);
+
+  const names = Array.from({ length: 60 }, (_, index) => `label-${index + 10}`);
+  const { panel, screen } = await openPanel({ tracker: labelsNamed(names) });
+  await panel.press("t");
+  assert.doesNotMatch(screen(), /label-69/);
+  for (let index = 0; index < 59; index += 1) await panel.press("down");
+  assert.match(screen(), /label-69/);
 });
 
 test("clicking an issue opens it, and escape returns to the list", async () => {
