@@ -319,8 +319,8 @@ test("list markers are drawn as bullets and checkboxes, and numbers are kept", (
 });
 
 test("text that only resembles a list item is drawn as typed", () => {
-  const body = "-one\n---\n**bold** text\n- [y] maybe\n- [x](link)\n1.5 times";
-  assert.deepEqual(bodyLines(body, 36), ["-one", "---", "**bold** text", "• [y] maybe", "• [x](link)", "1.5 times"]);
+  const body = "-one\n---\n- [y] maybe\n- [x](link)\n1.5 times";
+  assert.deepEqual(bodyLines(body, 36), ["-one", "---", "• [y] maybe", "• x (link)", "1.5 times"]);
 });
 
 test("a wrapped item continues where its text starts", () => {
@@ -355,20 +355,17 @@ test("no list item is wider than the pane", () => {
   }
 });
 
-test("lines in a fenced code block are drawn as typed", () => {
+test("lines in a fenced code block are drawn as typed beside a gutter, without the fences", () => {
   const body = "```sh\n- one\n~~~\n- [ ] two\n```\n- three\n- ~~~~\n  - four\n  ~~~\n  - five\n  ~~~~\n- six";
   assert.deepEqual(bodyLines(body, 36), [
-    "```sh",
-    "- one",
-    "~~~",
-    "- [ ] two",
-    "```",
+    "│ - one",
+    "│ ~~~",
+    "│ - [ ] two",
     "• three",
-    "• ~~~~",
-    "  - four",
-    "  ~~~",
-    "  - five",
-    "  ~~~~",
+    "• ",
+    "  │ - four",
+    "  │ ~~~",
+    "  │ - five",
     "• six",
   ]);
 });
@@ -377,7 +374,9 @@ test("only lines outside a fenced code block are drawn as headings, in descripti
   const code = ["# one", "## two", "### three", "#### four", "##### five", "###### six"];
   for (const fence of ["```", "~~~"]) {
     const text = ["# Before", fence, ...code, fence, "## After"].join("\n");
-    const expected = ["\x1b[1mBefore\x1b[0m", fence, ...code, fence, "\x1b[1mAfter\x1b[0m"];
+    const heading = (name) => `\x1b[1m\x1b[4m${name}\x1b[0m\x1b[0m`;
+    const drawnCode = code.map((row) => `\x1b[2m│ \x1b[0m\x1b[36m${row}\x1b[0m`);
+    const expected = [heading("Before"), ...drawnCode, heading("After")];
     const comment = { author: "Sam", created: "2026-01-02", body: text };
     for (const fields of [{ body: text }, { body: "Body", comments: [comment] }]) {
       const opened = issue("#1", { title: "Title", ...fields });

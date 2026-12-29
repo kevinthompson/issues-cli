@@ -3,9 +3,10 @@ import { homedir } from "node:os";
 import { stripVTControlCharacters } from "node:util";
 import { PRIORITIES, STATUS_LABELS, waitingIssues } from "../../core/issue.js";
 import { listedGroups, shownLeftovers } from "./groups.js";
+import { markdownLines } from "./markdown.js";
 import { setupOptions, trackerName } from "./setup.js";
 import { blue, bold, cyan, dim, green, magenta, normal, red, RESET, style, yellow } from "./styles.js";
-import { clean, drawn, truncate, width, wrap, wrapParts } from "./text.js";
+import { clean, drawn, paragraph, truncate, width, wrap, wrapParts } from "./text.js";
 
 const UNDERLINED = "4";
 const INVERSE = "7";
@@ -23,10 +24,6 @@ const MAX_PROBLEM_LINES = 2;
 const MAX_BLOCKING_LINES = 2;
 const HINT_GAP = 2;
 const MIN_VALUE_COLUMNS = 2;
-const HEADING = /^#{1,6} /;
-const LIST_ITEM = /^( *)([-*+]|\d+[.)]) +(.*)$/;
-const CHECKBOX = /^\[([ xX])\](?: +|$)/;
-const OPENING_FENCE = /^ *(?:(?:[-*+]|\d+[.)]) +)?(`{3,}(?!.*`)|~{3,})/;
 
 const STATUS_ICONS = {
   triage: { icon: "◇", color: magenta },
@@ -148,43 +145,6 @@ function listContent(state, columns) {
   return { lines, focus };
 }
 
-function paragraph(text, columns, marker = "") {
-  const indent = truncate(text.match(/^ */)[0], Math.floor(columns / 3));
-  const textColumns = columns - indent.length - marker.length;
-  if (marker && textColumns < MIN_VALUE_COLUMNS) return paragraph(text.replace(/^ */, `$&${marker}`), columns);
-  const [first = "", ...rest] = wrap(text, textColumns);
-  if (!first && !marker) return [""];
-  return [`${indent}${marker}${first}`, ...rest.map((each) => `${indent}${" ".repeat(marker.length)}${each}`)];
-}
-
-function listItemLines(text, columns) {
-  const [, indent, typedMarker, itemText] = text.match(LIST_ITEM);
-  if (/\d/.test(typedMarker)) return paragraph(`${indent}${itemText}`, columns, `${typedMarker} `);
-  const [checkbox, check] = itemText.match(CHECKBOX) ?? [""];
-  const marker = checkbox ? (check === " " ? "☐" : "☑") : "•";
-  return paragraph(`${indent}${itemText.slice(checkbox.length)}`, columns, `${marker} `);
-}
-
-function markdownLines(markdown, columns) {
-  let openFence = null;
-  return String(markdown ?? "")
-    .split(/\r?\n/)
-    .flatMap((each) => {
-      const text = clean(each.replace(/\t/g, "  "));
-      const isCode = openFence !== null;
-      if (isCode) {
-        const isClosing = text.trim().startsWith(openFence) && /^(`+|~+)$/.test(text.trim());
-        if (isClosing) openFence = null;
-      } else {
-        openFence = text.match(OPENING_FENCE)?.[1] ?? null;
-      }
-      if (isCode) return paragraph(text, columns).map((row) => line(row));
-      if (LIST_ITEM.test(text)) return listItemLines(text, columns).map((row) => line(row));
-      const isHeading = HEADING.test(text);
-      return paragraph(text.replace(HEADING, ""), columns).map((row) => line(isHeading ? bold(row) : row));
-    });
-}
-
 const statusParts = ({ status }) => {
   const { icon, color } = statusIcon(status);
   return [
@@ -234,14 +194,15 @@ function propertyRows(properties, columns) {
   );
 }
 
-function detailContent({ detail, agents }, columns) {
+function detailContent({ detail, agents, noColor }, columns) {
   if (!detail.issue) return { lines: message("Loading issue…", columns) };
   const { issue } = detail;
+  const formatted = (markdown) => markdownLines(markdown, columns, { noColor }).map((text) => line(text));
   const sectionHeading = (name) => line(dim(truncate(name.toUpperCase(), columns)));
   const comments = (issue.comments ?? []).flatMap((comment, index) => [
     ...(index ? [line()] : []),
     line(cyan(truncate(`${clean(comment.author)} · ${clean(comment.created).slice(0, 10)}`, columns))),
-    ...markdownLines(comment.body, columns),
+    ...formatted(comment.body),
   ]);
   return {
     lines: [
@@ -252,7 +213,7 @@ function detailContent({ detail, agents }, columns) {
       ...propertyRows(propertiesOf(issue, agents.get(issue.branch)?.activity), columns).map((text) => line(text)),
       line(),
       sectionHeading("Description"),
-      ...markdownLines(issue.body || "No description", columns),
+      ...formatted(issue.body || "No description"),
       ...(comments.length ? [line(), sectionHeading("Comments"), ...comments] : []),
     ],
   };
@@ -267,15 +228,15 @@ function menuContent({ menu }, columns) {
   return { lines, focus: [menu.selected + 2, menu.selected + 3] };
 }
 
-const problemContent = ({ message, details }, columns) => ({
+const problemContent = ({ message, details }, columns, noColor) => ({
   lines: [
     ...wrap(clean(message), columns).map((text) => line(red(text))),
-    ...(details ? [line(), ...markdownLines(details, columns)] : []),
+    ...(details ? [line(), ...markdownLines(details, columns, { noColor }).map((text) => line(text))] : []),
   ],
 });
 
-function setupContent({ setup, repository }, columns) {
-  if (setup.problem) return problemContent(setup.problem, columns);
+function setupContent({ setup, repository, noColor }, columns) {
+  if (setup.problem) return problemContent(setup.problem, columns, noColor);
   const lines = [
     ...(setup.teams
       ? message("Choose the Linear team whose issues to show.", columns)
@@ -428,7 +389,9 @@ function footer(state, columns) {
     rule(columns),
     ...problems.flatMap((problem) => wrap(clean(problem), columns, 4)).map((each) => line(red(each))),
     ...wrap(text, columns, 4).map((each) => line(color(each))),
-    ...items.flatMap((item) => paragraph(clean(item), columns, "• ")).map((each) => line(color(each))),
+    ...items
+      .flatMap((item) => paragraph([[normal, clean(item)]], columns, { marker: [normal, "• "] }))
+      .map((each) => line(color(each))),
     ...hintLines(hintsFor(state), columns).map((text) => line(text)),
   ];
 }

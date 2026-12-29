@@ -1,6 +1,8 @@
 // Text for a terminal pane: untrusted text made safe to print, measured and wrapped in columns.
 import { stripVTControlCharacters } from "node:util";
+import { normal } from "./styles.js";
 
+const MIN_PARAGRAPH_COLUMNS = 2;
 const INVISIBLE = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\u2028\u2029]/gu;
 const ZERO_WIDTH = /^[\p{Mn}\p{Me}\p{Cf}]$/u;
 const WIDE =
@@ -72,4 +74,17 @@ export function wrapParts(parts, columns) {
     }
     return lineParts;
   });
+}
+
+// Wraps parts under an indent and after a [color, text] marker, such as a list item's bullet, that later lines leave
+// blank. A marker without room beside it for text is wrapped with the text.
+export function paragraph(parts, columns, { indent = "", marker = [normal, ""] } = {}) {
+  const start = truncate(indent, Math.floor(columns / 3));
+  const [markerColor, markerText] = marker;
+  const textColumns = columns - start.length - markerText.length;
+  if (markerText && textColumns < MIN_PARAGRAPH_COLUMNS) return paragraph([marker, ...parts], columns, { indent });
+  const [first = "", ...rest] = wrapParts(parts, textColumns).map(drawn);
+  if (!first && !markerText) return [""];
+  const hangingIndent = start + " ".repeat(markerText.length);
+  return [`${start}${markerText && markerColor(markerText)}${first}`, ...rest.map((each) => `${hangingIndent}${each}`)];
 }

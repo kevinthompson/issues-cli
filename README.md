@@ -104,6 +104,8 @@ The bars after an issue's ID are its priority: `▂▄▆█` urgent, `▂▄▆
 
 The headings and the selected issue are tinted to suit the terminal's background, which the TUI asks the terminal for. When the terminal doesn't answer, or `NO_COLOR` is set, headings are underlined and the selected issue is inverted instead. `NO_COLOR` also turns off every other color.
 
+An open issue shows its properties, its description and its comments. Headings, lists, code blocks, inline code, bold text and links in its Markdown are formatted, and the rest is shown as typed. A link's address follows its text, and with `NO_COLOR` set, inline code keeps its backticks.
+
 An issue whose worktree has a [Claude Code](https://code.claude.com) session in it shows `● working`, or `● waiting` when a background session is waiting for you. While an issue is open, it's published as `publish-open` does. Quitting while an action is running gives the terminal back at once, and the process ends when the action is done.
 
 Finished issues that still have a worktree are listed last, under "Finished, with a worktree", each with the reasons it can't be cleaned up, if any. With one of them selected or open, `c` does what [`issues cleanup`](#cleaning-up) does: it makes the same checks, names the worktree, branch and Claude Code sessions it would remove, and removes them when you press `y`. Any other key cancels. When a check fails, it shows every reason and removes nothing.
