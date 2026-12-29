@@ -155,7 +155,7 @@ await runTui({
 
 The TUI calls `isShowing` and `folderToFollow` every two seconds. When an action rejects, the TUI shows the error's message and keeps running.
 
-With an adapter, `w` opens the issue's Claude Code session: a background session in a new tab that attaches to it, or an interactive one by focusing its tab. When there's no session, `w` asks before starting the issue, which marks it in progress and opens its worktree in a new tab running the start command. An issue that already has a tab gets that tab focused.
+With an adapter, `w` opens the issue's Claude Code session: a background session, even one that has finished, in a new tab that attaches to it, or an interactive one by focusing its tab. When there's no session, `w` asks before starting the issue, which marks it in progress and opens its worktree in a new tab running the start command. An issue that already has a tab gets that tab focused.
 
 ## Configuration
 
