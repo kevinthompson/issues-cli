@@ -12,7 +12,9 @@ const state = (fields) => ({
   leftovers: [],
   agents: new Map(),
   hasAdapter: true,
+  collapsedGroups: new Set(),
   selectedId: null,
+  selectedGroupId: null,
   detail: null,
   menu: null,
   confirm: null,
@@ -86,6 +88,16 @@ test("the selected issue scrolls into view", () => {
   const issues = Array.from({ length: 30 }, (_, index) => issue(`#${index}`));
   const { lines } = render(state({ issues, selectedId: "#29" }), { columns: 36, rows: 14 });
   assert.ok(lines.some(({ target }) => target?.issueId === "#29"));
+});
+
+test("a selected heading is highlighted across the pane and scrolls into view", () => {
+  const issues = Array.from({ length: 30 }, (_, index) => issue(`#${index}`));
+  issues.push(issue("#30", { status: "backlog" }));
+  const collapsed = { collapsedGroups: new Set(["backlog"]), selectedGroupId: "backlog" };
+  const { lines } = render(state({ issues, ...collapsed }), { columns: 36, rows: 14 });
+  const heading = lines.find(({ target }) => target?.groupId === "backlog");
+  assert.equal(plain([heading.text]), "▸ ◌ Backlog  1".padEnd(36));
+  assert.ok(heading.text.startsWith("\x1b[7m"));
 });
 
 const listRows = (fields, columns = 36) =>
@@ -202,12 +214,15 @@ const list = { issues: [issue("#1")], selectedId: "#1" };
 
 test("the list's hints line up in as many columns as fit", () => {
   assert.deepEqual(hints(list, 36), [
-    "↑↓ select  enter open   s status",
-    "e  edit    w     start  r refresh",
-    "q  close",
+    "↑↓    select    enter open",
+    "space collapse  s     status",
+    "e     edit      w     start",
+    "r     refresh   q     close",
   ]);
-  assert.deepEqual(hints(list, 68), ["↑↓ select  enter open  s status  e edit  w start  r refresh  q close"]);
-  assert.equal(hints(list, 67).length, 2);
+  assert.deepEqual(hints(list, 84), [
+    "↑↓ select  enter open  space collapse  s status  e edit  w start  r refresh  q close",
+  ]);
+  assert.equal(hints(list, 83).length, 2);
 });
 
 test("a hint's key is bold and its action dim", () => {
@@ -235,6 +250,8 @@ test("a pane too narrow to line up the hints splits only those wider than it", (
   assert.deepEqual(hints(list, 10), [
     "↑↓ select",
     "enter open",
+    "space",
+    "collapse",
     "s status",
     "e edit",
     "w start",

@@ -79,6 +79,7 @@ A background session can clean up the worktree it runs in. The command makes its
 | ------------------ | ---------------------------------------------------------- |
 | `↑` `↓` or `k` `j` | Select an issue, or scroll an open one                     |
 | `enter` or a click | Open the issue                                             |
+| `space`            | Collapse the issue's group, or expand a collapsed one      |
 | `esc`              | Go back                                                    |
 | `s`                | Set the issue's status                                     |
 | `p`                | Set the issue's priority, in a tracker that has them       |
@@ -87,6 +88,8 @@ A background session can clean up the worktree it runs in. The command makes its
 | `c`                | Clean up a finished issue's worktree                       |
 | `r`                | Refresh                                                    |
 | `q`                | Close the panel                                            |
+
+Clicking a group's heading also collapses or expands it, and so does `enter` on a collapsed one. Groups stay collapsed until the TUI closes or moves to another repository.
 
 Each group's heading has an icon, and so does each issue, for its status:
 
@@ -104,7 +107,7 @@ Each group's heading has an icon, and so does each issue, for its status:
 
 The bars after an issue's ID are its priority: `▂▄▆█` urgent, `▂▄▆` high, `▂▄` medium and `▂` low. An issue without a priority has none. Its labels follow, and a "Blocking" line names the unfinished issues waiting for it.
 
-The headings and the selected issue are tinted to suit the terminal's background, which the TUI asks the terminal for. When the terminal doesn't answer, or `NO_COLOR` is set, headings are underlined and the selected issue is inverted instead. `NO_COLOR` also turns off every other color.
+The headings and the selection are tinted to suit the terminal's background, which the TUI asks the terminal for. When the terminal doesn't answer, or `NO_COLOR` is set, headings are underlined and the selection is inverted instead. `NO_COLOR` also turns off every other color.
 
 An open issue shows its properties, its description and its comments. Headings, lists, code blocks, inline code, bold text and links in its Markdown are formatted, and the rest is shown as typed. A link's address follows its text, and with `NO_COLOR` set, inline code keeps its backticks.
 

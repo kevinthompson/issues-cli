@@ -728,3 +728,94 @@ test("where unsaved text is kept stays on screen when the refresh after it fails
   assert.match(screen(), /Not saved: no network\./);
   assert.match(screen(), /\/kept\/1\.md/);
 });
+
+const grouped = [
+  issue("#1", { status: "in-progress" }),
+  issue("#2", { status: "in-progress" }),
+  issue("#3"),
+  issue("#4", { status: "backlog" }),
+];
+const openGroupedPanel = (listIssues = async () => grouped) => openPanel({ tracker: { listIssues } });
+const selectedRow = (panel) => panel.state.selectedId ?? panel.state.selectedGroupId;
+
+test("space folds the selected issue's group into its heading, and space or enter there unfolds it", async () => {
+  const { panel, screen } = await openGroupedPanel();
+  assert.match(screen(), /▾ ◐ In progress {2}2/);
+  for (const expand of [" ", "enter"]) {
+    await panel.press("j");
+    await panel.press(" ");
+    assert.match(screen(), /▸ ◐ In progress {2}2 *\n\n▾ ○ Todo {2}1/);
+    assert.equal(selectedRow(panel), "in-progress");
+    await panel.press(expand);
+    assert.match(screen(), /▾ ◐ In progress {2}2[^]*#1[^]*#2/);
+    assert.equal(selectedRow(panel), "#1");
+  }
+});
+
+test("moving through the list stops at collapsed headings only", async () => {
+  const { panel } = await openGroupedPanel();
+  await panel.press("j");
+  await panel.press("j");
+  await panel.press(" ");
+  const visited = [];
+  for (const key of ["j", "k", "k", "k"]) {
+    await panel.press(key);
+    visited.push(selectedRow(panel));
+  }
+  assert.deepEqual(visited, ["#4", "todo", "#2", "#1"]);
+});
+
+test("clicking a heading folds or unfolds its group", async () => {
+  const { panel, screen } = await openGroupedPanel();
+  await panel.click(rowOf(screen(), "Todo"));
+  assert.doesNotMatch(screen(), /#3/);
+  assert.equal(selectedRow(panel), "todo");
+  await panel.click(rowOf(screen(), "Title of #1"));
+  assert.match(screen(), /Body of #1/);
+  await panel.press("escape");
+  assert.equal(selectedRow(panel), "#1");
+  assert.match(screen(), /▸ ○ Todo {2}1/);
+  await panel.click(rowOf(screen(), "Todo"));
+  assert.match(screen(), /#3/);
+});
+
+test("with a heading selected, the keys that act on an issue do nothing and aren't offered", async () => {
+  const { panel, calls, screen } = await openGroupedPanel();
+  assert.match(screen(), /space collapse/);
+  await panel.press(" ");
+  assert.match(screen(), /space expand/);
+  assert.doesNotMatch(screen(), /status|priority|edit|start|open/);
+  const before = screen();
+  for (const key of ["s", "p", "e", "w", "c"]) await panel.press(key);
+  assert.equal(screen(), before);
+  assert.deepEqual(calls, []);
+});
+
+test("groups stay collapsed across refreshes, and another repository starts with them expanded", async () => {
+  const { panel, screen } = await openPanel({
+    tracker: { listIssues: async () => grouped },
+    adapter: { folderToFollow: async () => "/api" },
+  });
+  await panel.press(" ");
+  await panel.press("r");
+  assert.match(screen(), /▸ ◐ In progress/);
+  assert.equal(selectedRow(panel), "in-progress");
+  await panel.tick();
+  assert.match(screen(), /^api/);
+  assert.doesNotMatch(screen(), /▸/);
+  assert.equal(selectedRow(panel), "#1");
+});
+
+test("a refresh that hides what was selected selects something visible", async () => {
+  let issues = grouped;
+  const { panel, screen } = await openGroupedPanel(async () => issues);
+  await panel.click(rowOf(screen(), "Todo"));
+  await panel.press("k");
+  assert.equal(selectedRow(panel), "#2");
+  issues = [issue("#1", { status: "in-progress" }), issue("#2"), issue("#3")];
+  await panel.press("r");
+  assert.equal(selectedRow(panel), "todo");
+  issues = [issue("#1", { status: "in-progress" })];
+  await panel.press("r");
+  assert.equal(selectedRow(panel), "#1");
+});
