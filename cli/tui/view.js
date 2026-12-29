@@ -219,11 +219,15 @@ function detailContent({ detail, agents, noColor }, columns) {
   };
 }
 
+const MENU_VALUE_PARTS = {
+  status: (status) => [[normal, STATUS_LABELS[status]]],
+};
+
 function menuContent({ menu }, columns) {
-  const lines = [line(bold(truncate(`Set status of ${clean(menu.issueId)}`, columns))), line()];
-  menu.statuses.forEach((status, index) => {
-    const text = truncate(` ${STATUS_LABELS[status]}`, columns);
-    lines.push(index === menu.selected ? selectedLine(text, columns, { status }) : line(text, { status }));
+  const lines = [line(bold(truncate(`Set ${menu.property} of ${clean(menu.issueId)}`, columns))), line()];
+  menu.values.forEach((value, index) => {
+    const text = drawParts([[normal, " "], ...MENU_VALUE_PARTS[menu.property](value)], columns);
+    lines.push(index === menu.selected ? selectedLine(text, columns, { value }) : line(text, { value }));
   });
   return { lines, focus: [menu.selected + 2, menu.selected + 3] };
 }
