@@ -4,18 +4,8 @@ import { stripVTControlCharacters } from "node:util";
 import { PRIORITIES, STATUS_LABELS, waitingIssues } from "../../core/issue.js";
 import { listedGroups, shownLeftovers } from "./groups.js";
 import { setupOptions, trackerName } from "./setup.js";
+import { blue, bold, cyan, dim, green, magenta, normal, red, RESET, style, yellow } from "./styles.js";
 import { clean, truncate, width, wrap } from "./text.js";
-
-const RESET = "\x1b[0m";
-const style = (code) => (text) => `\x1b[${code}m${text}${RESET}`;
-const bold = style("1");
-const dim = style("2");
-const red = style("31");
-const green = style("32");
-const yellow = style("33");
-const blue = style("34");
-const magenta = style("35");
-const cyan = style("36");
 
 const UNDERLINED = "4";
 const INVERSE = "7";
@@ -40,7 +30,6 @@ const OPENING_FENCE = /^ *(?:(?:[-*+]|\d+[.)]) +)?(`{3,}(?!.*`)|~{3,})/;
 
 const priorityLabel = ({ priority }) => (priority ? PRIORITIES[priority] : "");
 
-const normal = (text) => text;
 const STATUS_ICONS = {
   triage: { icon: "◇", color: magenta },
   backlog: { icon: "◌", color: dim },
