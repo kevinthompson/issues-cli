@@ -10,12 +10,14 @@ async function openPanel(overrides = {}) {
   const published = [];
   let screen = "";
   const issues = [issue("#1"), issue("#2")];
+  const { listIssues = async () => issues, prioritized = true, ...trackerOverrides } = overrides.tracker ?? {};
   const tracker = {
     repositoryAt: async (folder) => ({ root: folder, commonFolder: `${folder}/.git`, name: folder.slice(1) }),
     trackerKind: async () => "beads",
-    listIssues: async () => issues,
+    listIssues: async (root) => ({ issues: await listIssues(root), prioritized }),
     showIssue: async (_, id) => issue(id, { body: `Body of ${id}` }),
     setStatus: async (...args) => calls.push(["status", ...args]),
+    setPriority: async (...args) => calls.push(["priority", ...args]),
     openWorktree: async (...args) => {
       calls.push(["worktree", ...args]);
       return { path: "/worktree" };
@@ -23,7 +25,7 @@ async function openPanel(overrides = {}) {
     listLeftovers: async () => [],
     lastChange: async () => 0,
     publishOpenIssue: async (open) => published.push(open && { root: open.root, issueId: open.issue.id }),
-    ...overrides.tracker,
+    ...trackerOverrides,
   };
   const adapter = overrides.adapter !== null && {
     openTab: async ({ name, folder, command }) => calls.push(["tab", name, folder, command]),
@@ -190,6 +192,62 @@ test("the status menu starts on the issue's status and sets the one chosen", asy
   await panel.press("down");
   await panel.press("enter");
   assert.deepEqual(calls, [["status", "/web", "#1", "in-progress"]]);
+});
+
+const rowOf = (screen, text) => screen.split("\n").findIndex((row) => row.includes(text));
+
+test("the priority menu starts on the issue's priority, saves the one chosen, None included, and shows it", async () => {
+  let priority = 2;
+  const found = () => issue("#1", { priority });
+  const saved = [];
+  const { panel, screen } = await openPanel({
+    tracker: {
+      listIssues: async () => [found()],
+      showIssue: async () => found(),
+      setPriority: async (root, id, chosen) => {
+        saved.push([root, id, chosen]);
+        priority = chosen;
+      },
+    },
+  });
+  await panel.press("p");
+  assert.match(screen(), /None[^]*▂▄▆█ Urgent[^]*▂▄▆ +High[^]*▂▄ +Medium[^]*▂ +Low/);
+  await panel.press("up");
+  await panel.press("enter");
+  assert.match(screen(), /#1 ▂▄▆█/);
+  assert.match(screen(), /Priority of #1 set/);
+
+  await panel.press("enter");
+  await panel.press("p");
+  await panel.click(rowOf(screen(), "None"));
+  assert.doesNotMatch(screen(), /Urgent/);
+  assert.deepEqual(saved, [
+    ["/web", "#1", 1],
+    ["/web", "#1", 0],
+  ]);
+});
+
+test("escape leaves the priority as it was, and a failed save shows the reason", async () => {
+  const setPriority = async () => {
+    throw new Error("no connection");
+  };
+  const { panel, screen } = await openPanel({ tracker: { setPriority } });
+  await panel.press("p");
+  await panel.press("escape");
+  assert.doesNotMatch(screen(), /no connection/);
+  await panel.press("p");
+  await panel.press("enter");
+  assert.match(screen(), /no connection/);
+  await panel.press("enter");
+  assert.match(screen(), /Body of #1/);
+});
+
+test("priority isn't offered, and its key does nothing, when the tracker has none", async () => {
+  const { panel, screen } = await openPanel({ tracker: { prioritized: false } });
+  assert.doesNotMatch(screen(), /priority/);
+  const before = screen();
+  await panel.press("p");
+  assert.equal(screen(), before);
 });
 
 test("clicking an issue opens it, and escape returns to the list", async () => {

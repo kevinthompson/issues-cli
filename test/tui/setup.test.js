@@ -23,7 +23,7 @@ async function openSetup(overrides = {}) {
     listLeftovers: async () => [],
     listIssues: async (root) => {
       if (!trackers[root]) throw new Error("this repository has no tracker");
-      return [issue("#1", { title: `From ${root} in ${trackers[root]}` })];
+      return { issues: [issue("#1", { title: `From ${root} in ${trackers[root]}` })], prioritized: true };
     },
     hasTracker: async (root) => Boolean(trackers[root]),
     checkTracker: async () => {},

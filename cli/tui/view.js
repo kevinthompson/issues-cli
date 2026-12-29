@@ -5,14 +5,13 @@ import { PRIORITIES, STATUS_LABELS, waitingIssues } from "../../core/issue.js";
 import { listedGroups, shownLeftovers } from "./groups.js";
 import { markdownLines } from "./markdown.js";
 import { setupOptions, trackerName } from "./setup.js";
-import { blue, bold, cyan, dim, green, magenta, normal, red, RESET, style, yellow } from "./styles.js";
+import { blue, bold, cyan, dim, green, magenta, normal, red, RESET, yellow } from "./styles.js";
 import { clean, drawn, paragraph, truncate, width, wrap, wrapParts } from "./text.js";
 
 const UNDERLINED = "4";
 const INVERSE = "7";
 const WITHOUT_TINTS = { heading: UNDERLINED, inProgressHeading: UNDERLINED, selection: INVERSE };
 const COLOR_CODES = /\x1b\[3\dm/g;
-const inverse = style(INVERSE);
 
 const ACTIVITY_COLORS = { working: green, waiting: yellow };
 const LIST_INDENT = 2;
@@ -47,13 +46,13 @@ const line = (text = "", target = null) => ({ text, target });
 const rule = (columns) => line(dim("─".repeat(columns)));
 const message = (text, columns) => wrap(text, columns).map((each) => line(dim(each)));
 const padded = (text, columns) => text + " ".repeat(Math.max(0, columns - width(stripVTControlCharacters(text))));
-const selectedLine = (text, columns, target) => line(inverse(padded(text, columns)), target);
 
 const activityLabel = (activity) => `● ${activity}`;
 
 // A row across the pane whose attributes last through the colors inside `text`.
 const filledRow = (codes, text, columns) =>
   `\x1b[${codes}m${padded(text, columns).replaceAll(RESET, `${RESET}\x1b[${codes}m`)}${RESET}`;
+const selectedLine = (text, columns, target) => line(filledRow(INVERSE, text, columns), target);
 
 // Draws [color, text] parts one after another, cutting off what doesn't fit in `columns`.
 function drawParts(parts, columns) {
@@ -221,6 +220,13 @@ function detailContent({ detail, agents, noColor }, columns) {
 
 const MENU_VALUE_PARTS = {
   status: (status) => [[normal, STATUS_LABELS[status]]],
+  priority: (priority) => {
+    const bars = priorityBars({ priority });
+    return [
+      [PRIORITY_COLORS[priority] ?? normal, bars],
+      [normal, `${padTo(bars, PRIORITY_BARS.length)} ${PRIORITIES[priority]}`],
+    ];
+  },
 };
 
 function menuContent({ menu }, columns) {
@@ -310,6 +316,7 @@ function issueActionHints(state) {
   const offersAgent = state.hasAdapter && (hasAgent || !isLeftover);
   return [
     ["s", "status"],
+    ...(state.prioritized ? [["p", "priority"]] : []),
     ...(offersAgent ? [["w", hasAgent ? "open agent" : "start"]] : []),
     ...(isLeftover ? [["c", "clean up"]] : []),
   ];

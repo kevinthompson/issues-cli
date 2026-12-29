@@ -81,6 +81,7 @@ A background session can clean up the worktree it runs in. The command makes its
 | `enter` or a click | Open the issue                                             |
 | `esc`              | Go back                                                    |
 | `s`                | Set the issue's status                                     |
+| `p`                | Set the issue's priority, in a tracker that has them       |
 | `w`                | Open the issue's agent, or start it (needs a terminal app) |
 | `c`                | Clean up a finished issue's worktree                       |
 | `r`                | Refresh                                                    |
