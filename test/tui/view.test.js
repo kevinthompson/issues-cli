@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { width } from "../../cli/tui/text.js";
+import { tintsFor } from "../../cli/tui/tints.js";
 import { render } from "../../cli/tui/view.js";
 import { issue, plain } from "../support/tui.js";
 
@@ -72,34 +73,114 @@ test("every frame fills the pane exactly and no line is wider than it", () => {
   }
 });
 
+test("the header names the repository, its tracker and the open issue, whose ID stays when they don't all fit", () => {
+  const header = (fields, columns = 40) => plain([render(state(fields), { columns, rows: 10 }).lines[0].text]);
+  const detail = { issueId: "#12", issue: null };
+  assert.equal(header({ trackerKind: "beads" }), "web › Beads");
+  assert.equal(header({ trackerKind: null }), "web");
+  assert.equal(header({ trackerKind: "beads", detail }), "web › Beads · #12");
+  assert.equal(header({ trackerKind: "beads", detail }, 12), "web ›… · #12");
+});
+
 test("the selected issue scrolls into view", () => {
   const issues = Array.from({ length: 30 }, (_, index) => issue(`#${index}`));
   const { lines } = render(state({ issues, selectedId: "#29" }), { columns: 36, rows: 14 });
   assert.ok(lines.some(({ target }) => target?.issueId === "#29"));
 });
 
-test("every line of the selected issue is highlighted across the pane and acts on it", () => {
-  const issues = [issue("#1", { title: "界界 one two three" }), issue("#2", { title: "界界 one two three" })];
-  const { lines } = render(state({ issues, selectedId: "#1" }), { columns: 16, rows: 40 });
-  const highlighted = lines.filter(({ text }) => text.startsWith("\x1b[7m"));
-  assert.equal(highlighted.length, 3);
-  assert.deepEqual(
-    highlighted,
-    lines.filter(({ target }) => target?.issueId === "#1"),
-  );
-  for (const { text } of highlighted) {
-    assert.match(text, /^\x1b\[7m[^\x1b]*\x1b\[0m$/);
-    assert.equal(width(plain([text])), 16);
+const listRows = (fields, columns = 36) =>
+  render(state(fields), { columns, rows: 60 }).lines.filter(({ target }) => target?.issueId);
+const issueRows = (fields, columns) => listRows(fields, columns).map(({ text }) => plain([text]).trimEnd());
+
+test("every line of the selected issue is highlighted across the pane, around its colors", () => {
+  const issues = [
+    issue("#1", { title: "界界 one two three", priority: 1, labels: ["design"], branch: "1-search" }),
+    issue("#2", { blockedBy: ["#1"] }),
+  ];
+  const agents = new Map([["1-search", { activity: "waiting" }]]);
+  const rows = listRows({ issues, selectedId: "#1", agents }, 20).filter(({ target }) => target.issueId === "#1");
+  assert.equal(rows.length, 4);
+  for (const { text } of rows) {
+    assert.equal(width(plain([text])), 20);
+    assert.ok(text.startsWith("\x1b[7m"));
+    assert.doesNotMatch(text, /\x1b\[0m(?!\x1b\[7m|$)/);
+  }
+  for (const colored of ["\x1b[36m○", "\x1b[34m#1", "\x1b[31m▂▄▆█", "\x1b[33m●"])
+    assert.ok(rows[0].text.includes(colored), JSON.stringify(rows[0].text));
+});
+
+test("headings and the selection stand out with tints on any background, without them and without color", () => {
+  const issues = [issue("#1", { status: "in-progress", priority: 1 }), issue("#2")];
+  const looks = [0, 0.1, 0.45, 0.55, 0.9, 1].map((brightness) => ({ tints: tintsFor(brightness) }));
+  for (const look of [...looks, { tints: null }, { tints: null, noColor: true }]) {
+    const { lines } = render(state({ issues, selectedId: "#2", ...look }), { columns: 36, rows: 40 });
+    const fillOf = (shown) =>
+      lines.find(({ text }) => plain([text]).includes(shown)).text.match(/^\x1b\[([\d;]+)m/)?.[1];
+    const [inProgress, unselected, todo, selected] = ["In progress", "Title of #1", "Todo", "Title of #2"].map(fillOf);
+    assert.equal(unselected, undefined);
+    assert.ok(inProgress && todo && selected);
+    assert.notEqual(selected, todo);
+    assert.notEqual(selected, inProgress);
+    if (look.tints) assert.notEqual(inProgress, todo);
+    if (look.noColor) for (const { text } of lines) assert.doesNotMatch(text, /\x1b\[[34]\d/);
   }
 });
 
-test("an agent's activity keeps the selected issue highlighted across the pane", () => {
-  const issues = [issue("#1", { branch: "1-search", labels: ["design"] })];
-  const agents = new Map([["1-search", { activity: "waiting" }]]);
-  const { lines } = render(state({ issues, selectedId: "#1", agents }), { columns: 36, rows: 40 });
-  const { text } = lines.find(({ target }) => target?.issueId === "#1");
-  assert.equal(plain([text]), " #1 · ● waiting · design".padEnd(36));
-  assert.match(text, /^(\x1b\[7(;\d+)?m[^\x1b]+\x1b\[0m)+$/);
+test("an issue's first line has its status, ID, priority and labels, with its agent at the right", () => {
+  const issues = [
+    issue("#1", { status: "in-progress", priority: 2, labels: ["design", "content"], branch: "1-search" }),
+    issue("#2", { status: "in-progress", labels: ["design"] }),
+  ];
+  const agents = new Map([["1-search", { activity: "working" }]]);
+  const firstLines = (columns) => issueRows({ issues, agents }, columns).filter((text) => text.includes("◐"));
+  assert.deepEqual(firstLines(44), [`${"  ◐ #1 ▂▄▆ design · content".padEnd(35)}● working`, "  ◐ #2 design"]);
+  assert.match(firstLines(28)[0], /^ {2}◐ #1 ▂▄▆ desi.*… ● working$/);
+  assert.match(firstLines(12)[0], /^ {2}◐ #1.*●$/);
+});
+
+test("statuses and priorities are told apart without color", () => {
+  const firstLine = (fields) => issueRows({ issues: [issue("#1", fields)] })[0];
+  const drawn = [
+    ...["triage", "backlog", "todo", "in-progress", "in-review", "merging"].map((status) => firstLine({ status })),
+    ...[1, 2, 3, 4].map((priority) => firstLine({ priority })),
+  ];
+  assert.equal(new Set(drawn).size, drawn.length);
+});
+
+test("an issue names the unfinished issues it blocks", () => {
+  const issues = [
+    issue("#1"),
+    issue("#2", { blockedBy: ["#1"] }),
+    issue("#3", { blockedBy: ["#1"], status: "done" }),
+    issue("#4", { blockedBy: ["#1"] }),
+  ];
+  const blocking = issueRows({ issues }).filter((text) => text.includes("Blocking"));
+  assert.deepEqual(blocking, ["    Blocking #2, #4"]);
+});
+
+test("a finished issue's reasons for keeping its worktree are listed under it", () => {
+  const leftovers = [{ issue: issue("#9", { status: "done" }), problems: ["It has uncommitted files."] }];
+  assert.deepEqual(issueRows({ issues: [], leftovers }), [
+    "  ✓ #9",
+    "    Title of #9",
+    "    It has uncommitted files.",
+  ]);
+});
+
+test("no line of the list is wider than the pane, however narrow", () => {
+  const long = { title: "界界界 " + "x".repeat(90), labels: ["界 design", "content", "bug"], priority: 1 };
+  const issues = ["a-very-long-repository-name-in-beads-a1b", "#2", "界界界界"].map((id, index) =>
+    issue(id, { ...long, branch: String(index), status: "in-progress" }),
+  );
+  issues.push(issue("#4", { blockedBy: issues.map(({ id }) => id) }));
+  const leftovers = [{ issue: issue("#99", { status: "done" }), problems: ["It has uncommitted files."] }];
+  const agents = new Map(issues.map(({ branch }) => [branch, { activity: "working" }]));
+  for (let columns = 2; columns <= 80; columns += 1) {
+    for (const selectedId of [null, issues[0].id]) {
+      const { lines } = render(state({ issues, leftovers, agents, selectedId }), { columns, rows: 90 });
+      for (const { text } of lines) assert.ok(width(plain([text])) <= columns, `${columns} columns: ${plain([text])}`);
+    }
+  }
 });
 
 test("escape sequences in an issue or a folder's name are not drawn", () => {

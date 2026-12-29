@@ -7,7 +7,7 @@
 import { setHost } from "../../core/host.js";
 import { nodeHost } from "../node-host.js";
 import { claudeAgents } from "./agents.js";
-import { inputReader } from "./input.js";
+import { BACKGROUND_QUERY, inputReader } from "./input.js";
 import { createPanel } from "./panel.js";
 import * as tracker from "./tracker.js";
 
@@ -28,6 +28,9 @@ import * as tracker from "./tracker.js";
 
 const TICK_INTERVAL = 2000;
 const MAX_CLOSING_TIME = 2000;
+const BACKGROUND_INTERVAL = 60_000;
+const MAX_ANSWER_TIME = 1000;
+const MAX_SPLIT_TIME = 50;
 const ENTER = "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h\x1b[?2004h";
 const LEAVE = "\x1b[?2004l\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[?1049l";
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"];
@@ -47,6 +50,7 @@ export async function runTui({ folder = process.cwd(), command = null, adapter =
   if (!stdin.isTTY || !stdout.isTTY) throw new Error("the TUI needs a terminal for its input and output");
   setHost(nodeHost);
 
+  const noColor = Boolean(process.env.NO_COLOR);
   let restored = false;
   let leaving = false;
 
@@ -91,14 +95,36 @@ export async function runTui({ folder = process.cwd(), command = null, adapter =
     agents: claudeAgents(),
     folder,
     command,
+    noColor,
     draw: (lines) => {
       if (restored) return;
-      stdout.write(`\x1b[?2026h\x1b[H${lines.map((line) => `${line}\x1b[K`).join("\r\n")}\x1b[?2026l`);
+      stdout.write(`\x1b[?2026h\x1b[H${lines.map((line) => `\x1b[K${line}`).join("\r\n")}\x1b[?2026l`);
     },
     quit,
   });
   const resize = () => panel.resize({ columns: stdout.columns, rows: stdout.rows });
-  const readInput = inputReader();
+
+  let answersBackground = true;
+  let answerDueBy = 0;
+  let escapeTimer;
+  const input = inputReader({ expectsAnswer: () => Date.now() < answerDueBy });
+
+  // Asked again while the TUI runs, since the terminal's theme can change, unless the last question went unanswered.
+  function askForBackground() {
+    if (noColor || restored || !answersBackground) return;
+    answersBackground = false;
+    answerDueBy = Date.now() + MAX_ANSWER_TIME;
+    stdout.write(BACKGROUND_QUERY);
+  }
+
+  function handle({ key, mouse, background }) {
+    if (background !== undefined) {
+      answersBackground = true;
+      answerDueBy = 0;
+      panel.setBackground(background);
+    } else if (mouse) panel.click(mouse.row);
+    else panel.press(key);
+  }
 
   process.on("exit", restoreTerminal);
   process.on("uncaughtException", crash);
@@ -110,10 +136,9 @@ export async function runTui({ folder = process.cwd(), command = null, adapter =
   stdout.write(ENTER);
   stdout.on("resize", resize);
   stdin.on("data", (chunk) => {
-    for (const { key, mouse } of readInput(chunk)) {
-      if (mouse) panel.click(mouse.row);
-      else panel.press(key);
-    }
+    clearTimeout(escapeTimer);
+    input.read(chunk).forEach(handle);
+    escapeTimer = setTimeout(() => input.releaseEscape().forEach(handle), MAX_SPLIT_TIME);
   });
 
   async function keepUpToDate() {
@@ -122,6 +147,8 @@ export async function runTui({ folder = process.cwd(), command = null, adapter =
   }
 
   resize();
+  askForBackground();
+  setInterval(askForBackground, BACKGROUND_INTERVAL);
   panel.start().then(() => setTimeout(keepUpToDate, TICK_INTERVAL), crash);
   return new Promise(() => {});
 }
