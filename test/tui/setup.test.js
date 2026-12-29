@@ -19,6 +19,7 @@ async function openSetup(overrides = {}) {
   let focusedFolder = null;
   const tracker = {
     repositoryAt: async (folder) => ({ root: folder, commonFolder: `${folder}/.git`, name: folder.slice(1) }),
+    listLeftovers: async () => [],
     listIssues: async (root) => {
       if (!trackers[root]) throw new Error("this repository has no tracker");
       return [issue("#1", { title: `From ${root} in ${trackers[root]}` })];

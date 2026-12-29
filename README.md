@@ -81,10 +81,13 @@ A background session can clean up the worktree it runs in. The command makes its
 | `esc`              | Go back                                                    |
 | `s`                | Set the issue's status                                     |
 | `w`                | Open the issue's agent, or start it (needs a terminal app) |
+| `c`                | Clean up a finished issue's worktree                       |
 | `r`                | Refresh                                                    |
 | `q`                | Close the panel                                            |
 
 An issue whose worktree has a [Claude Code](https://code.claude.com) session in it shows `● working`, or `● waiting` when a background session is waiting for you. While an issue is open, it's published as `publish-open` does. Quitting while an action is running gives the terminal back at once, and the process ends when the action is done.
+
+Finished issues that still have a worktree are listed last, under "Finished, with a worktree", each with the reasons it can't be cleaned up, if any. With one of them selected or open, `c` does what [`issues cleanup`](#cleaning-up) does: it makes the same checks, names the worktree, branch and Claude Code sessions it would remove, and removes them when you press `y`. Any other key cancels. When a check fails, it shows every reason and removes nothing.
 
 ### Connecting it to a terminal app
 

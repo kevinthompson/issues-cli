@@ -1,7 +1,7 @@
 // Draws the panel's state as exactly `rows` lines, each { text, target }, target being what a click on it acts on.
 import { homedir } from "node:os";
 import { PRIORITIES, STATUS_LABELS } from "../../core/issue.js";
-import { openGroups } from "./groups.js";
+import { listedGroups, shownLeftovers } from "./groups.js";
 import { setupOptions } from "./setup.js";
 import { clean, truncate, width, wrap } from "./text.js";
 
@@ -17,6 +17,7 @@ const inverse = style("7");
 const ACTIVITY_COLORS = { working: green, waiting: yellow };
 const SELECTED_ACTIVITY_COLORS = { working: style("7;32"), waiting: style("7;33") };
 const MAX_TITLE_LINES = 2;
+const MAX_PROBLEM_LINES = 2;
 const HINT_GAP = 2;
 const MIN_VALUE_COLUMNS = 2;
 const HEADING = /^#{1,6} /;
@@ -54,26 +55,30 @@ function factsLine(issue, activity, selected, columns) {
     .join("");
 }
 
-function issueLines(issue, activity, selected, columns) {
+function issueLines(issue, activity, problems, selected, columns) {
   const target = { issueId: issue.id };
   const facts = line(factsLine(issue, activity, selected, columns), target);
   const title = wrap(clean(issue.title), columns - 3, MAX_TITLE_LINES).map((text) => `   ${text}`);
-  return [facts, ...title.map((text) => (selected ? selectedLine(text, columns, target) : line(text, target)))];
+  const reasons = wrap(clean(problems.join(" ")), columns - 3, MAX_PROBLEM_LINES).map((text) => `   ${text}`);
+  const drawn = (color) => (text) => (selected ? selectedLine(text, columns, target) : line(color(text), target));
+  return [facts, ...title.map(drawn((text) => text)), ...reasons.map(drawn(yellow))];
 }
 
-function listContent({ issues, selectedId, agents }, columns) {
-  const lines = [];
+function listContent(state, columns) {
+  const { issues, selectedId, agents } = state;
+  const problemsById = new Map(shownLeftovers(state).map(({ issue, problems }) => [issue.id, problems]));
+  const lines = issues.length ? [] : message("No open issues", columns);
   let focus = [0, 0];
-  for (const group of openGroups(issues)) {
+  for (const group of listedGroups(state)) {
     if (lines.length) lines.push(line());
     lines.push(line(bold(truncate(`${group.label} (${group.issues.length})`, columns))));
     for (const issue of group.issues) {
-      const rows = issueLines(issue, agents.get(issue.branch)?.activity, issue.id === selectedId, columns);
+      const activity = agents.get(issue.branch)?.activity;
+      const rows = issueLines(issue, activity, problemsById.get(issue.id) ?? [], issue.id === selectedId, columns);
       if (issue.id === selectedId) focus = [lines.length, lines.length + rows.length];
       lines.push(...rows);
     }
   }
-  if (!issues.length) lines.push(...message("No open issues", columns));
   return { lines, focus };
 }
 
@@ -217,9 +222,14 @@ export function modeOf({ confirm, menu, setup, detail }) {
   return detail ? "detail" : "list";
 }
 
-export function activeIssue({ issues, detail, selectedId }) {
-  const activeId = detail?.issueId ?? selectedId;
-  return issues?.find(({ id }) => id === activeId) ?? detail?.issue ?? null;
+const activeId = ({ detail, selectedId }) => detail?.issueId ?? selectedId;
+
+export const activeLeftover = (state) =>
+  shownLeftovers(state).find(({ issue }) => issue.id === activeId(state))?.issue ?? null;
+
+export function activeIssue(state) {
+  const listed = state.issues?.find(({ id }) => id === activeId(state));
+  return listed ?? activeLeftover(state) ?? state.detail?.issue ?? null;
 }
 
 function content(state, columns) {
@@ -235,7 +245,13 @@ function content(state, columns) {
 function issueActionHints(state) {
   if (state.working) return [];
   const hasAgent = state.agents.has(activeIssue(state)?.branch);
-  return [["s", "status"], ...(state.hasAdapter ? [["w", hasAgent ? "open agent" : "start"]] : [])];
+  const isLeftover = activeLeftover(state) !== null;
+  const offersAgent = state.hasAdapter && (hasAgent || !isLeftover);
+  return [
+    ["s", "status"],
+    ...(offersAgent ? [["w", hasAgent ? "open agent" : "start"]] : []),
+    ...(isLeftover ? [["c", "clean up"]] : []),
+  ];
 }
 
 function hintsFor(state) {
@@ -307,12 +323,16 @@ function hintLines(hints, columns) {
 function footer(state, columns) {
   const color = { error: red, busy: yellow }[state.notice?.tone] ?? ((text) => text);
   const text = clean(state.confirm ? state.confirm.question : state.notice?.text);
+  const items = (state.confirm ?? state.notice)?.items ?? [];
   const hidesProblems = state.confirm || state.notice?.tone === "busy";
-  const problems = hidesProblems ? [] : [state.adapterProblem, state.agentsProblem].filter(Boolean);
+  const problems = hidesProblems
+    ? []
+    : [state.adapterProblem, state.agentsProblem, state.leftoversProblem].filter(Boolean);
   return [
     rule(columns),
     ...problems.flatMap((problem) => wrap(clean(problem), columns, 4)).map((each) => line(red(each))),
     ...wrap(text, columns, 4).map((each) => line(color(each))),
+    ...items.flatMap((item) => paragraph(clean(item), columns, "• ")).map((each) => line(color(each))),
     ...hintLines(hintsFor(state), columns).map((text) => line(text)),
   ];
 }
