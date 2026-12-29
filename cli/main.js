@@ -30,7 +30,10 @@ import {
 
 const PRIORITY_NAMES = PRIORITIES.map((name) => name.toLowerCase());
 
-const USAGE = `Usage: issues <command> [options]
+const USAGE = `Usage: issues [<command> [options]]
+
+Without a command, issues opens the TUI, as issues tui does, when its input and output are a terminal; otherwise it
+prints this help and exits with 2.
 
 Commands:
   tui                      Open the issues panel in this terminal: list the repository's issues, read one, set its
@@ -722,7 +725,9 @@ const COMMANDS = {
 
 const HELP_FLAGS = ["-h", "--help"];
 
-export async function main([command, ...args]) {
+const isInTerminal = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
+
+export async function main([command = isInTerminal() ? "tui" : undefined, ...args]) {
   if (HELP_FLAGS.includes(command) || HELP_FLAGS.includes(args[0])) {
     console.log(USAGE);
     return 0;

@@ -54,7 +54,7 @@ Run the commands in any checkout of a repository. `issues --help` describes each
 
 ## The TUI
 
-`issues tui` opens an issues panel in the terminal. It lists the repository's open issues and refreshes every minute, and whenever `issues` changes an issue. In a repository with no tracker, it offers to set one up: choose Linear and a team, GitHub Issues or Beads.
+`issues tui`, or just `issues`, opens an issues panel in the terminal. It lists the repository's open issues and refreshes every minute, and whenever `issues` changes an issue. In a repository with no tracker, it offers to set one up: choose Linear and a team, GitHub Issues or Beads.
 
 | Key                | Action                                                     |
 | ------------------ | ---------------------------------------------------------- |

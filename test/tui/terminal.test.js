@@ -111,6 +111,20 @@ test("quitting while an action runs restores the terminal at once and finishes t
   assert.equal(readSettings().repos[repository].tracker, "github");
 });
 
+test("bare issues opens the TUI in a terminal", { skip }, async (t) => {
+  const { output } = await runInTerminal(t, { action: "q", command: [process.execPath, ISSUES] });
+  assertRestored(output);
+  assert.match(output, /EXIT 0/);
+});
+
+test("bare issues without a terminal prints the usage and exits with 2", (t) => {
+  const cwd = repositoryWithoutTracker(t);
+  const { status, stdout, stderr } = spawnSync(process.execPath, [ISSUES], { cwd, input: "", encoding: "utf8" });
+  assert.equal(status, 2);
+  assert.match(stderr, /^Usage: issues/);
+  assert.equal(stdout, "");
+});
+
 test("issues tui without a terminal says that it needs one and fails", (t) => {
   const cwd = repositoryWithoutTracker(t);
   const { status, stdout, stderr } = spawnSync(process.execPath, [ISSUES, "tui"], { cwd, input: "", encoding: "utf8" });
