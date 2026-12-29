@@ -9,8 +9,10 @@ import { configFolder } from "../config-folder.js";
 import { mainCheckout } from "../repository.js";
 import { cachedLookup, forgetLookups } from "../lookups.js";
 import { STATUSES, STATUS_LABELS as ISSUE_STATUS_LABELS, priorityRank } from "../issue.js";
+import { keepBranch, keptBranches } from "./kept-branches.js";
 import { refuseUnknownLabels } from "./labels.js";
 import { bestMatches, searchedWords } from "./search.js";
+import { refuseStaleEdit } from "./stale-edit.js";
 import { projectIcon } from "./linear-project-icons.js";
 import {
   linearKeyMissing,
@@ -425,18 +427,20 @@ async function request(apiKey, query, variables, store = LINEAR_KEY_FILE) {
 }
 
 // The branch work on the issue continues on: its open pull request's in this repository, where the work
-// may sit on a branch other than the one Linear suggests, else Linear's.
+// may sit on a branch other than the one Linear suggests, else the one it kept when its title changed
+// (kept-branches.js), else Linear's.
 /**
  * @param {LinearIssueNode} node
  * @param {PullRequest[]} pullRequests
  * @param {string | null} repoName
+ * @param {Map<string, string>} kept
  */
-function workBranch(node, pullRequests, repoName) {
+function workBranch(node, pullRequests, repoName, kept) {
   const open = pullRequests.find(
     (pullRequest) =>
       pullRequest.repo === repoName && pullRequest.branch && !["merged", "closed"].includes(pullRequest.status),
   );
-  return open?.branch ?? (node.branchName || null);
+  return open?.branch ?? kept.get(node.identifier) ?? (node.branchName || null);
 }
 
 const cachedOriginRepoName = cachedLookup();
@@ -468,9 +472,10 @@ function oldestFirst(comments) {
 /**
  * @param {LinearIssueNode} node
  * @param {string | null} repoName
+ * @param {Map<string, string>} kept The branches kept-branches.js recorded.
  * @returns {Issue}
  */
-function toIssue(node, repoName) {
+function toIssue(node, repoName, kept) {
   const pullRequests = pullRequestsOf(node.attachments);
   return {
     id: node.identifier,
@@ -497,7 +502,7 @@ function toIssue(node, repoName) {
           .filter((relation) => relation.type === "blocks" && !isFinished(relation.relatedIssue.state))
           .map((relation) => relation.relatedIssue.identifier)
       : null,
-    branch: workBranch(node, pullRequests, repoName),
+    branch: workBranch(node, pullRequests, repoName, kept),
     assigneeId: node.assignee?.id ?? null,
     assignee: node.assignee?.name ?? "Unassigned",
     assigneeAvatar: node.assignee?.avatarUrl ?? null,
@@ -696,12 +701,24 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
     return state.id;
   }
 
+  /** @param {LinearIssueNode[]} nodes */
+  async function toIssues(nodes) {
+    const kept = await keptBranches(root);
+    return nodes.map((node) => toIssue(node, repoName, kept));
+  }
+
   /** @param {string} id */
-  async function get(id) {
+  async function issueNode(id) {
     const { issue } = await linear(ISSUE, { id }).catch(() => ({
       issue: /** @type {LinearIssueNode | null} */ (null),
     }));
-    return issue ? toIssue(issue, repoName) : null;
+    return issue;
+  }
+
+  /** @param {string} id */
+  async function get(id) {
+    const node = await issueNode(id);
+    return node ? (await toIssues([node]))[0] : null;
   }
 
   // The labels an issue in the team, by its key or ID, can take: { id, name }. Label groups can't be applied.
@@ -832,10 +849,7 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
       ],
     };
     const nodes = await allPages(FILTERED_ISSUES_WITH_BODIES, { filter }, (data) => data.issues);
-    return bestMatches(
-      nodes.map((node) => toIssue(node, repoName)),
-      wanted,
-    );
+    return bestMatches(await toIssues(nodes), wanted);
   }
 
   /** @type {Tracker} */
@@ -850,7 +864,7 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
     // `loads` names the deferred groups to list too, such as those a client shows expanded.
     async list(scopeId, loads = new Set()) {
       const scope = findScope(scopes, scopeId)?.scope ?? scopes[0];
-      return (await issuesIn(scope.id, loads)).map((node) => toIssue(node, repoName));
+      return toIssues(await issuesIn(scope.id, loads));
     },
     deferred: (scopeId) => deferredGroups((findScope(scopes, scopeId)?.scope ?? scopes[0]).id),
     get,
@@ -861,13 +875,14 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
     async viewerId() {
       return (await linear(VIEWER, {})).viewer.id;
     },
-    // A new body only saves over the description `issue` was read with, so edits made in Linear
+    // A new title or body only saves over the one `issue` was read with, so edits made in Linear
     // meanwhile are never overwritten.
     async update(issue, fields) {
       const {
           status,
           priority,
           order,
+          title,
           body,
           addLabels = [],
           removeLabels = [],
@@ -881,11 +896,14 @@ export async function linearTracker({ root: projectRoot, on }, setting = null) {
       if (status !== undefined) input.stateId = await stateFor(issue, status);
       if (priority !== undefined) input.priority = priority;
       if (order !== undefined) input.sortOrder = order;
-      if (body !== undefined) {
-        const current = await get(issue.id);
-        if (!current) throw new Error(`${issue.id} no longer exists`);
-        if (current.body !== issue.body) throw new Error(`${issue.id} changed in Linear while you were editing it`);
-        input.description = body;
+      if (title !== undefined || body !== undefined) {
+        const node = await issueNode(issue.id);
+        refuseStaleEdit(issue, node && (await toIssues([node]))[0], { title, body }, "in Linear");
+        if (title !== undefined) {
+          await keepBranch(root, issue.id, node.branchName);
+          input.title = title;
+        }
+        if (body !== undefined) input.description = body;
       }
       if (Object.keys(input).length) await linear(UPDATE, { id: issue.linearId, input });
     },

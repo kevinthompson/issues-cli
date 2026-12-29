@@ -21,10 +21,13 @@
 //                                 as search.js says, their bodies loaded
 //   tracker.labels()            → the names of the labels issues can take, as issue.labels names them, for
 //                                 Linear (its team's) and GitHub; Beads has none to choose from
-//   tracker.update(issue, f)    → saves any of { status, priority, order, body, addLabels, removeLabels,
-//                                 addBlockers, removeBlockers }
-//                                 (status: one of STATUSES in issue.js; body: Markdown, refused if it changed
-//                                 since `issue` was read; addLabels and removeLabels: arrays of label names,
+//   tracker.update(issue, f)    → saves any of { status, priority, order, title, body, addLabels,
+//                                 removeLabels, addBlockers, removeBlockers }
+//                                 (status: one of STATUSES in issue.js; title: one line of text; body: Markdown;
+//                                 a title or body is refused if it changed since `issue` was read, and given both,
+//                                 neither is saved when either one changed; a new title leaves the issue on the
+//                                 branch it had when that branch exists here or on origin, as kept-branches.js
+//                                 says; addLabels and removeLabels: arrays of label names,
 //                                 changing only those labels, and refused, changing nothing, when the tracker
 //                                 has no label by one of the names; addBlockers and removeBlockers: arrays of
 //                                 issue IDs recorded as blocking the issue or no longer blocking it, changing only
@@ -144,6 +147,7 @@
  * @property {string} [status]
  * @property {number} [priority]
  * @property {number | null} [order]
+ * @property {string} [title]
  * @property {string} [body]
  * @property {string[]} [addLabels]
  * @property {string[]} [removeLabels]

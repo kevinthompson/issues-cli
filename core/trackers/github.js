@@ -9,8 +9,10 @@
 import { exec } from "../host.js";
 import { mainCheckout } from "../repository.js";
 import { ghMissing, ghLoggedOut, ghFailed } from "./problems.js";
+import { keepBranch, keptBranches } from "./kept-branches.js";
 import { refuseUnknownLabels } from "./labels.js";
 import { bestMatches, searchedWords } from "./search.js";
+import { refuseStaleEdit } from "./stale-edit.js";
 
 /** @typedef {import("./index.js").Issue} Issue */
 /** @typedef {import("./index.js").Tracker} Tracker */
@@ -155,9 +157,10 @@ function openIssueIds(nodes, repo) {
 /**
  * @param {GitHubIssueNode} node
  * @param {string} repo
+ * @param {Map<string, string>} kept The branches kept-branches.js recorded.
  * @returns {Issue}
  */
-function toIssue(node, repo) {
+function toIssue(node, repo, kept) {
   const pullRequests = node.closedByPullRequestsReferences.nodes.map((pullRequest) => ({
     url: pullRequest.url,
     title: pullRequest.title,
@@ -184,7 +187,7 @@ function toIssue(node, repo) {
     labelColors: Object.fromEntries(labels.map((label) => [label.name, `#${label.color}`])),
     blockedBy: openIssueIds(node.blockedBy.nodes, repo),
     blocks: node.blocking ? openIssueIds(node.blocking.nodes, repo) : null,
-    branch: open?.branch ?? suggestedBranch(node),
+    branch: open?.branch ?? kept.get(`#${node.number}`) ?? suggestedBranch(node),
     assignee: assignee ? assignee.name || assignee.login : "Unassigned",
     assigneeAvatar: assignee?.avatarUrl ?? null,
     assigneeLogins: node.assignees.nodes.map((each) => each.login),
@@ -340,13 +343,40 @@ export async function githubTracker({ root: projectRoot, on }, setting) {
   const assignees = (issue, method, login) =>
     rest(method, `issues/${issue.number}/assignees`, { "assignees[]": login });
 
-  /** @param {string} id */
-  async function get(id) {
+  /** @param {GitHubIssueNode[]} nodes */
+  async function toIssues(nodes) {
+    const kept = await keptBranches(root);
+    return nodes.map((node) => toIssue(node, repo, kept));
+  }
+
+  /**
+   * @param {string} id
+   * @returns {Promise<GitHubIssueNode | null>}
+   */
+  async function issueNode(id) {
     const number = issueNumber(id);
     if (!Number.isInteger(number)) return null;
     const answer = await graphql(ISSUE, { number }).catch(noResult);
-    const node = answer?.repository?.issue;
-    return node ? toIssue(node, repo) : null;
+    return answer?.repository?.issue ?? null;
+  }
+
+  /** @param {string} id */
+  async function get(id) {
+    const node = await issueNode(id);
+    return node ? (await toIssues([node]))[0] : null;
+  }
+
+  // The title and body save in one request, only over those `issue` was read with, so edits made on GitHub meanwhile
+  // are never overwritten.
+  /**
+   * @param {Issue} issue
+   * @param {{ title?: string, body?: string }} edit
+   */
+  async function saveText(issue, { title, body }) {
+    const node = await issueNode(issue.id);
+    refuseStaleEdit(issue, node && (await toIssues([node]))[0], { title, body }, "on GitHub");
+    if (title !== undefined) await keepBranch(root, issue.id, suggestedBranch(node));
+    await editIssue(issue, { ...(title !== undefined && { title }), ...(body !== undefined && { body }) });
   }
 
   async function labels() {
@@ -483,7 +513,7 @@ export async function githubTracker({ root: projectRoot, on }, setting) {
           ? issuePages(ISSUES("CLOSED", "UPDATED_AT"), { pages: 1, size: RECENTLY_CLOSED })
           : [],
       ]);
-      return lists.flat().map((node) => toIssue(node, repo));
+      return toIssues(lists.flat());
     },
     deferred: () => ["done", "canceled"],
     recentlyClosed: RECENTLY_CLOSED,
@@ -493,23 +523,17 @@ export async function githubTracker({ root: projectRoot, on }, setting) {
       const wanted = searchedWords(words);
       if (!wanted.length) return [];
       const nodes = await issuePages(ISSUES("OPEN", "CREATED_AT", "body"), { pages: MAX_PAGES, size: PAGE_SIZE });
-      return bestMatches(
-        nodes.map((node) => toIssue(node, repo)),
-        wanted,
-      );
+      return bestMatches(await toIssues(nodes), wanted);
     },
     labels,
-    // A new body only saves over the body `issue` was read with, so edits made on GitHub meanwhile are
-    // never overwritten. Priority and order have nowhere to go.
-    async update(issue, { status, body, addLabels = [], removeLabels = [], addBlockers = [], removeBlockers = [] }) {
+    // Priority and order have nowhere to go.
+    async update(
+      issue,
+      { status, title, body, addLabels = [], removeLabels = [], addBlockers = [], removeBlockers = [] },
+    ) {
       if (addLabels.length || removeLabels.length) await changeLabels(issue, addLabels, removeLabels);
       if (addBlockers.length || removeBlockers.length) await changeBlockers(issue, addBlockers, removeBlockers);
-      if (body !== undefined) {
-        const current = await get(issue.id);
-        if (!current) throw new Error(`${issue.id} no longer exists`);
-        if (current.body !== issue.body) throw new Error(`${issue.id} changed on GitHub while you were editing it`);
-        await editIssue(issue, { body });
-      }
+      if (title !== undefined || body !== undefined) await saveText(issue, { title, body });
       if (status !== undefined) await setStatus(issue, status);
     },
     // Claims an unassigned issue, reopening it if it was closed.
