@@ -1,6 +1,6 @@
 // The panel's state, and what keys, clicks and the passing of time do to it.
 import { isDeepStrictEqual } from "node:util";
-import { STATUSES } from "../../core/issue.js";
+import { PRIORITIES, STATUSES } from "../../core/issue.js";
 import { isInside } from "../claude-sessions.js";
 import { listedGroups } from "./groups.js";
 import { createPublisher } from "./publisher.js";
@@ -10,6 +10,7 @@ import { tintsFor } from "./tints.js";
 import { activeIssue, activeLeftover, modeOf, render } from "./view.js";
 
 const REFRESH_INTERVAL = 60_000;
+const PRIORITY_VALUES = [...PRIORITIES.keys()];
 
 // An error whose message is followed by a list, such as every reason a cleanup was refused.
 const errorListing = (message, items) => Object.assign(new Error(message), { items });
@@ -29,6 +30,7 @@ export function createPanel({
     folder: null,
     repository: null,
     trackerKind: null,
+    prioritized: false,
     issues: null,
     leftovers: [],
     leftoversProblem: null,
@@ -107,13 +109,13 @@ export function createPanel({
     const refreshNumber = ++latestRefresh;
     const isStale = () => refreshNumber !== latestRefresh || !isCurrent(repository);
     try {
-      const [issues, issue] = await Promise.all([
+      const [{ issues, prioritized }, issue] = await Promise.all([
         tracker.listIssues(repository.root),
         detail ? tracker.showIssue(repository.root, detail.issueId) : null,
       ]);
       if (isStale()) return;
       setup.leave();
-      state.issues = issues;
+      Object.assign(state, { issues, prioritized });
       if (detail && state.detail === detail) detail.issue = issue;
       if (state.notice?.fromRefresh) state.notice = null;
       keepSelectionListed();
@@ -189,6 +191,7 @@ export function createPanel({
     leftoversCheck = null;
     const nothing = {
       trackerKind: null,
+      prioritized: false,
       issues: null,
       leftovers: [],
       leftoversProblem: null,
@@ -264,12 +267,15 @@ export function createPanel({
 
   const setup = createSetup({ state, tracker, work, paint });
 
-  const setStatus = ({ issueId }, status) => {
+  const PROPERTY_SETTERS = { status: tracker.setStatus, priority: tracker.setPriority };
+  const capitalized = (word) => word[0].toUpperCase() + word.slice(1);
+
+  const setProperty = ({ issueId, property }, value) => {
     const { root } = state.repository;
     state.menu = null;
-    return work(`Setting status of ${issueId}…`, async () => {
-      await tracker.setStatus(root, issueId, status);
-      return `Status of ${issueId} set`;
+    return work(`Setting ${property} of ${issueId}…`, async () => {
+      await PROPERTY_SETTERS[property](root, issueId, value);
+      return `${capitalized(property)} of ${issueId} set`;
     });
   };
 
@@ -315,12 +321,15 @@ export function createPanel({
     paint();
   }
 
-  function openMenu() {
+  function openMenu(property, values) {
     const issue = activeIssue(state);
     if (!issue || state.working) return;
-    state.menu = { issueId: issue.id, statuses: STATUSES, selected: Math.max(0, STATUSES.indexOf(issue.status)) };
+    state.menu = { issueId: issue.id, property, values, selected: Math.max(0, values.indexOf(issue[property])) };
     paint();
   }
+
+  const openStatusMenu = () => openMenu("status", STATUSES);
+  const openPriorityMenu = () => state.prioritized && openMenu("priority", PRIORITY_VALUES);
 
   function openAgentOrAskToStart() {
     const issue = activeIssue(state);
@@ -387,7 +396,7 @@ export function createPanel({
 
   function moveMenu(step) {
     const { menu } = state;
-    menu.selected = Math.max(0, Math.min(menu.statuses.length - 1, menu.selected + step));
+    menu.selected = Math.max(0, Math.min(menu.values.length - 1, menu.selected + step));
     paint();
   }
 
@@ -396,7 +405,14 @@ export function createPanel({
     paint();
   }
 
-  const shared = { s: openMenu, w: openAgentOrAskToStart, c: askToCleanUp, r: refresh, q: quit };
+  const shared = {
+    s: openStatusMenu,
+    p: openPriorityMenu,
+    w: openAgentOrAskToStart,
+    c: askToCleanUp,
+    r: refresh,
+    q: quit,
+  };
   const steps = (move, page) => ({
     up: () => move(-1),
     k: () => move(-1),
@@ -407,7 +423,7 @@ export function createPanel({
     pageup: () => move(-page()),
     pagedown: () => move(page()),
   });
-  const chooseStatus = () => setStatus(state.menu, state.menu.statuses[state.menu.selected]);
+  const chooseSelected = () => setProperty(state.menu, state.menu.values[state.menu.selected]);
   const closeMenu = () => {
     state.menu = null;
     paint();
@@ -424,7 +440,12 @@ export function createPanel({
       left: closeDetail,
       h: closeDetail,
     },
-    menu: { ...steps(moveMenu, () => STATUSES.length), enter: chooseStatus, escape: closeMenu, q: closeMenu },
+    menu: {
+      ...steps(moveMenu, () => state.menu.values.length),
+      enter: chooseSelected,
+      escape: closeMenu,
+      q: closeMenu,
+    },
     trackers: setupChoice,
     teams: { ...setupChoice, escape: setup.back },
     problem: { ...scrollText, escape: setup.back, r: refresh, q: quit },
@@ -447,7 +468,7 @@ export function createPanel({
     if (state.confirm) return answerConfirm(null);
     const target = frame.lines[row]?.target;
     if (target?.issueId) return openDetail(target.issueId);
-    if (target?.status) return setStatus(state.menu, target.status);
+    if (target?.value !== undefined) return setProperty(state.menu, target.value);
     if (target?.option !== undefined) return setup.choose(target.option);
   }
 

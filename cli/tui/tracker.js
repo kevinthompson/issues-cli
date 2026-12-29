@@ -12,7 +12,7 @@ import { linearTeams } from "../../core/trackers/linear.js";
 import { BEADS_NOT_INITIALIZED } from "../../core/trackers/problems.js";
 import { saveTrackerChoice, startCommand as startCommandSetting, trackerSetting } from "../../core/trackers/setting.js";
 import { AUTH_CHECKS, initializeMissingBeads } from "../auth.js";
-import { setIssueStatus } from "../change.js";
+import { setIssuePriority, setIssueStatus } from "../change.js";
 import { claudeSessions } from "../claude-sessions.js";
 import { cleanUp, inspectCleanup, listCleanups, removalsOf } from "../cleanup.js";
 import { findIssue, listOpenIssues, trackerOf } from "../issue-lookup.js";
@@ -50,9 +50,16 @@ const inProject =
   };
 
 export const trackerKind = inProject(async (project) => (await trackerSetting(project))?.tracker ?? null);
-export const listIssues = inProject(async (project) => listOpenIssues(await trackerOf(project)));
+// Says whether the tracker's issues have priorities too, since finding the tracker again to ask it is slow.
+export const listIssues = inProject(async (project) => {
+  const tracker = await trackerOf(project);
+  return { issues: await listOpenIssues(tracker), prioritized: tracker.prioritized !== false };
+});
 export const showIssue = inProject(async (project, id) => findIssue(await trackerOf(project), id));
 export const setStatus = inProject(async (project, id, status) => setIssueStatus(await trackerOf(project), id, status));
+export const setPriority = inProject(async (project, id, priority) =>
+  setIssuePriority(await trackerOf(project), id, priority),
+);
 export const openWorktree = inProject(async (project, id) =>
   openIssueWorktree({ cwd: project.root, tracker: await trackerOf(project), id, output: NO_OUTPUT }),
 );

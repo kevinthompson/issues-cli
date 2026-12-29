@@ -44,7 +44,7 @@ test("every frame fills the pane exactly and no line is wider than it", () => {
       issues,
       detail: { issueId: "#1", issue: { ...issues[1], body: "# Goal\n\n  - item\n\n" + "x".repeat(90) } },
     }),
-    state({ issues, menu: { issueId: "#1", statuses: ["todo", "done"], selected: 1 } }),
+    state({ issues, menu: { issueId: "#1", property: "status", values: ["todo", "done"], selected: 1 } }),
     state({ issues, selectedId: "#1", confirm: { question: "Start work on #1?", action: "start" } }),
     state({
       issues,
@@ -213,7 +213,7 @@ test("a hint's key is bold and its action dim", () => {
 test("an open issue, the status menu and the start confirmation use the same grid", () => {
   const detail = { issueId: "#1", issue: issue("#1") };
   assert.deepEqual(hints({ detail }, 36), ["↑↓ scroll  esc back     s status", "w  start   r   refresh  q close"]);
-  assert.deepEqual(hints({ ...list, menu: { issueId: "#1", statuses: ["todo"], selected: 0 } }, 24), [
+  assert.deepEqual(hints({ ...list, menu: { issueId: "#1", property: "status", values: ["todo"], selected: 0 } }, 24), [
     "↑↓  select  enter set",
     "esc cancel",
   ]);
