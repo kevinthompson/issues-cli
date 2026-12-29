@@ -72,6 +72,15 @@ test("every frame fills the pane exactly and no line is wider than it", () => {
   }
 });
 
+test("the header names the repository, its tracker and the open issue, whose ID stays when they don't all fit", () => {
+  const header = (fields, columns = 40) => plain([render(state(fields), { columns, rows: 10 }).lines[0].text]);
+  const detail = { issueId: "#12", issue: null };
+  assert.equal(header({ trackerKind: "beads" }), "web › Beads");
+  assert.equal(header({ trackerKind: null }), "web");
+  assert.equal(header({ trackerKind: "beads", detail }), "web › Beads · #12");
+  assert.equal(header({ trackerKind: "beads", detail }, 12), "web ›… · #12");
+});
+
 test("the selected issue scrolls into view", () => {
   const issues = Array.from({ length: 30 }, (_, index) => issue(`#${index}`));
   const { lines } = render(state({ issues, selectedId: "#29" }), { columns: 36, rows: 14 });

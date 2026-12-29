@@ -5,6 +5,8 @@ const TRACKERS = [
   { kind: "beads", name: "Beads" },
 ];
 
+export const trackerName = (trackerKind) => TRACKERS.find(({ kind }) => kind === trackerKind)?.name;
+
 export const setupOptions = (setup) => setup.teams ?? TRACKERS;
 
 export function createSetup({ state, tracker, work, paint }) {

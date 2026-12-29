@@ -2,7 +2,7 @@
 import { homedir } from "node:os";
 import { PRIORITIES, STATUS_LABELS } from "../../core/issue.js";
 import { listedGroups, shownLeftovers } from "./groups.js";
-import { setupOptions } from "./setup.js";
+import { setupOptions, trackerName } from "./setup.js";
 import { clean, truncate, width, wrap } from "./text.js";
 
 const style = (code) => (text) => `\x1b[${code}m${text}\x1b[0m`;
@@ -344,10 +344,17 @@ function scrolled(scroll, focus, room, length) {
   return Math.max(0, Math.min(top, length - room));
 }
 
+// The names give way before the open issue's ID does.
+function headerText({ repository, trackerKind, detail }, columns) {
+  const names = repository
+    ? [repository.name, trackerName(trackerKind)].filter(Boolean).map(clean).join(" › ")
+    : "Issues";
+  const openIssue = detail ? ` · ${clean(detail.issueId)}` : "";
+  return truncate(`${truncate(names, columns - width(openIssue))}${openIssue}`, columns);
+}
+
 export function render(state, { columns, rows }) {
-  const title = state.repository ? clean(state.repository.name) : "Issues";
-  const heading = state.detail ? `${title} · ${clean(state.detail.issueId)}` : title;
-  const header = [line(bold(truncate(heading, columns))), rule(columns)];
+  const header = [line(bold(headerText(state, columns))), rule(columns)];
   const foot = footer(state, columns).slice(0, Math.max(0, rows - header.length - 1));
   const room = Math.max(0, rows - header.length - foot.length);
   const { lines, focus } = content(state, columns);

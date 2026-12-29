@@ -49,6 +49,7 @@ const inProject =
     }
   };
 
+export const trackerKind = inProject(async (project) => (await trackerSetting(project))?.tracker ?? null);
 export const listIssues = inProject(async (project) => listOpenIssues(await trackerOf(project)));
 export const showIssue = inProject(async (project, id) => findIssue(await trackerOf(project), id));
 export const setStatus = inProject(async (project, id, status) => setIssueStatus(await trackerOf(project), id, status));

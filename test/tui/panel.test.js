@@ -12,6 +12,7 @@ async function openPanel(overrides = {}) {
   const issues = [issue("#1"), issue("#2")];
   const tracker = {
     repositoryAt: async (folder) => ({ root: folder, commonFolder: `${folder}/.git`, name: folder.slice(1) }),
+    trackerKind: async () => "beads",
     listIssues: async () => issues,
     showIssue: async (_, id) => issue(id, { body: `Body of ${id}` }),
     setStatus: async (...args) => calls.push(["status", ...args]),

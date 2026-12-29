@@ -17,6 +17,7 @@ export function createPanel({ tracker, adapter, agents, folder, command, draw, q
   const state = {
     folder: null,
     repository: null,
+    trackerKind: null,
     issues: null,
     leftovers: [],
     leftoversProblem: null,
@@ -78,9 +79,17 @@ export function createPanel({ tracker, adapter, agents, folder, command, draw, q
     if (!listed.some((issue) => issue.id === state.selectedId)) state.selectedId = listed[0]?.id ?? null;
   }
 
+  async function refreshTrackerKind(repository) {
+    const trackerKind = await tracker.trackerKind(repository.root).catch(() => null);
+    if (!isCurrent(repository) || trackerKind === state.trackerKind) return;
+    state.trackerKind = trackerKind;
+    paint();
+  }
+
   async function refresh() {
     const { repository, detail } = state;
     if (!repository) return;
+    refreshTrackerKind(repository);
     refreshedAt = now();
     const refreshNumber = ++latestRefresh;
     const isStale = () => refreshNumber !== latestRefresh || !isCurrent(repository);
@@ -166,6 +175,7 @@ export function createPanel({ tracker, adapter, agents, folder, command, draw, q
     }
     leftoversCheck = null;
     const nothing = {
+      trackerKind: null,
       issues: null,
       leftovers: [],
       leftoversProblem: null,

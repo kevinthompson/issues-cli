@@ -19,6 +19,7 @@ async function openSetup(overrides = {}) {
   let focusedFolder = null;
   const tracker = {
     repositoryAt: async (folder) => ({ root: folder, commonFolder: `${folder}/.git`, name: folder.slice(1) }),
+    trackerKind: async (root) => trackers[root] ?? null,
     listLeftovers: async () => [],
     listIssues: async (root) => {
       if (!trackers[root]) throw new Error("this repository has no tracker");
@@ -187,7 +188,7 @@ test("a choice still being checked when focus moves is saved for its own reposit
   finishCheck();
   await choice;
   assert.deepEqual(calls, [["save", "/web", "github", undefined]]);
-  assert.match(screen(), /^api\n/);
+  assert.match(screen(), /^api › GitHub Issues\n/);
   assert.match(screen(), /From \/api in github/);
   assert.doesNotMatch(screen(), /Tracker set|\/web/);
 });
