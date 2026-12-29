@@ -82,6 +82,7 @@ A background session can clean up the worktree it runs in. The command makes its
 | `esc`              | Go back                                                    |
 | `s`                | Set the issue's status                                     |
 | `p`                | Set the issue's priority, in a tracker that has them       |
+| `e`                | Edit the issue's title and description in your editor      |
 | `w`                | Open the issue's agent, or start it (needs a terminal app) |
 | `c`                | Clean up a finished issue's worktree                       |
 | `r`                | Refresh                                                    |
@@ -108,6 +109,10 @@ The headings and the selected issue are tinted to suit the terminal's background
 An open issue shows its properties, its description and its comments. Headings, lists, code blocks, inline code, bold text and links in its Markdown are formatted, and the rest is shown as typed. A link's address follows its text, and with `NO_COLOR` set, inline code keeps its backticks.
 
 An issue whose worktree has a [Claude Code](https://code.claude.com) session in it shows `● working`, or `● waiting` when a background session is waiting for you. While an issue is open, it's published as `publish-open` does. Quitting while an action is running gives the terminal back at once, and the process ends when the action is done.
+
+`e` opens the issue in the editor `$VISUAL` names, or else `$EDITOR`, as a Markdown file: the title on the first line, a blank line, then the description. Save and quit to save what you changed, or quit without changing anything to leave the issue as it is. The editor can have arguments, and one with a window of its own needs the one that makes it wait, as in `code --wait`. When the TUI's environment sets neither variable, or its `PATH` lacks the editor, your login shell's are used.
+
+If the title is empty, the editor exits with an error, saving fails, or the issue's title or description changed in the tracker meanwhile, nothing is saved. The TUI says why and names the file that keeps your text, in a folder of its own under `~/.local/share/issues/edits`, which only you can read. Otherwise the file is removed.
 
 Finished issues that still have a worktree are listed last, under "Finished, with a worktree", each with the reasons it can't be cleaned up, if any. With one of them selected or open, `c` does what [`issues cleanup`](#cleaning-up) does: it makes the same checks, names the worktree, branch and Claude Code sessions it would remove, and removes them when you press `y`. Any other key cancels. When a check fails, it shows every reason and removes nothing.
 

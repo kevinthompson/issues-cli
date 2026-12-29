@@ -12,7 +12,7 @@ import { linearTeams } from "../../core/trackers/linear.js";
 import { BEADS_NOT_INITIALIZED } from "../../core/trackers/problems.js";
 import { saveTrackerChoice, startCommand as startCommandSetting, trackerSetting } from "../../core/trackers/setting.js";
 import { AUTH_CHECKS, initializeMissingBeads } from "../auth.js";
-import { setIssuePriority, setIssueStatus } from "../change.js";
+import { editIssueText, setIssuePriority, setIssueStatus } from "../change.js";
 import { claudeSessions } from "../claude-sessions.js";
 import { cleanUp, inspectCleanup, listCleanups, removalsOf } from "../cleanup.js";
 import { findIssue, listOpenIssues, trackerOf } from "../issue-lookup.js";
@@ -59,6 +59,10 @@ export const showIssue = inProject(async (project, id) => findIssue(await tracke
 export const setStatus = inProject(async (project, id, status) => setIssueStatus(await trackerOf(project), id, status));
 export const setPriority = inProject(async (project, id, priority) =>
   setIssuePriority(await trackerOf(project), id, priority),
+);
+// Saves the title, the body or both over `issue`, unless it changed since it was read.
+export const saveText = inProject(async (project, issue, edits) =>
+  editIssueText(await trackerOf(project), issue, edits),
 );
 export const openWorktree = inProject(async (project, id) =>
   openIssueWorktree({ cwd: project.root, tracker: await trackerOf(project), id, output: NO_OUTPUT }),

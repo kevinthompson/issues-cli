@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stubHostCountingAnnouncements } from "./support/host.js";
-import { ChangeRefusal, setIssueStatus, startIssue } from "../cli/change.js";
+import { ChangeRefusal, editIssueText, setIssueStatus, startIssue } from "../cli/change.js";
 
 // A tracker holding the issue "#1" that records each update and start, and counts the change announcements.
 function recordingTracker(t, overrides = {}) {
@@ -78,6 +78,34 @@ for (const [name, change] of [
       (error) => error instanceof ChangeRefusal && /can't be changed/.test(error.message),
     );
     assert.equal(reads, 0);
+    assert.deepEqual(calls, []);
+    assert.equal(counts.announcements, 0);
+  });
+}
+
+const read = { id: "#1", title: "Old title", body: "Old body" };
+
+test("editIssueText saves only the edited text, over the issue as it was read, and announces the change", async (t) => {
+  const { tracker, calls, counts } = recordingTracker(t, { get: async () => ({ ...read }) });
+  await editIssueText(tracker, read, { title: "New title" });
+  assert.deepEqual(calls, [{ update: "#1", title: "New title" }]);
+  assert.equal(counts.announcements, 1);
+});
+
+for (const [name, current, edits, reason] of [
+  ["a title that changed since", { ...read, title: "Theirs" }, { title: "Mine" }, /#1 changed in Test/],
+  [
+    "a body that changed since the title was edited",
+    { ...read, body: "Theirs" },
+    { title: "Mine" },
+    /#1 changed in Test/,
+  ],
+  ["an empty title", read, { title: " " }, /title is empty/],
+  ["a title with a line break", read, { title: "One\u2028two" }, /line break/],
+]) {
+  test(`editIssueText refuses ${name}, changing nothing`, async (t) => {
+    const { tracker, calls, counts } = recordingTracker(t, { get: async () => current });
+    await assert.rejects(editIssueText(tracker, read, edits), { message: reason });
     assert.deepEqual(calls, []);
     assert.equal(counts.announcements, 0);
   });
