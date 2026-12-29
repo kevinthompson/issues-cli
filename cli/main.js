@@ -33,6 +33,7 @@ import {
   MissingItemRefusal,
   setIssuePriority,
   setIssueStatus,
+  setIssueTitle,
   startIssue,
 } from "./change.js";
 
@@ -150,6 +151,9 @@ Commands:
                            canceled closes it as not planned, and any other status reopens it
   priority <id> <priority> Set the issue's priority and announce the change; refuse a tracker whose issues have no
                            priority, as GitHub's. The priorities: ${PRIORITY_NAMES.join(", ")}
+  title <id> <title>       Set the issue's title, one argument saved as given, and announce the change; refuse, changing
+                           nothing, an empty title or one with a line break. An issue whose branch exists here or on
+                           origin stays on it, by a record in this repository's git configuration
   start <id>               Mark the issue in progress, assigning the person where the tracker does, and announce the change
   edit <id> --body-file <file> --body-hash <hash>
                            Save the file, or standard input when <file> is -, as the issue's body and announce the
@@ -598,6 +602,13 @@ async function priority(args) {
   console.log(`Set ${issue.id}'s priority to ${priorityName}`);
 }
 
+async function title(args) {
+  const [id, newTitle] = args;
+  if (args.length !== 2 || id.startsWith("-")) throw new UsageError("title needs an issue ID and a title, in quotes");
+  const issue = await refusingChanges(async () => setIssueTitle(await currentTracker(), id, newTitle));
+  console.log(`Set ${issue.id}'s title to ${newTitle}`);
+}
+
 async function start(args) {
   if (args.length !== 1 || args[0].startsWith("-")) throw new UsageError("start needs one issue ID");
   const issue = await refusingChanges(async () => startIssue(await currentTracker(), args[0]));
@@ -802,6 +813,7 @@ const COMMANDS = {
   merge,
   status,
   priority,
+  title,
   start,
   edit,
   check,

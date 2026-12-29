@@ -1,9 +1,10 @@
 // Changes an issue through its tracker for `issues status`, `issues start`, `issues edit`, `issues check`,
-// `issues label`, `issues blockers`, `issues priority` and `issues comment`, or creates one for `issues create`, then announces the change, so a change made from a Claude session shows at once without the hook that
+// `issues label`, `issues blockers`, `issues priority`, `issues title` and `issues comment`, or creates one for
+// `issues create`, then announces the change, so a change made from a Claude session shows at once without the hook that
 // watches gh, bd and Linear's MCP calls. Each throws a ChangeRefusal, having changed nothing, for a read-only tracker,
-// an unknown issue, a status the tracker can't set, a priority on a tracker without them, a body that changed since
-// its caller read it or an unchecked item number the body doesn't have; the tracker itself refuses an unknown label
-// or blocker.
+// an unknown issue, a status the tracker can't set, a priority on a tracker without them, a title that is blank or has
+// a line break, a body that changed since its caller read it or an unchecked item number the body doesn't have; the
+// tracker itself refuses an unknown label or blocker.
 import { createHash } from "node:crypto";
 import { touchChangedStamp } from "../core/shared-context.js";
 
@@ -85,6 +86,14 @@ export const changeIssueBlockers = (tracker, id, { addBlockers, removeBlockers }
 export async function setIssuePriority(tracker, id, priority) {
   if (tracker.prioritized === false) throw new ChangeRefusal(`${tracker.name} issues have no priority`);
   return changeIssue(tracker, id, (issue) => tracker.update(issue, { priority }));
+}
+
+const LINE_BREAK = /[\n\v\f\r\u0085\u2028\u2029]/;
+
+export async function setIssueTitle(tracker, id, title) {
+  if (!title.trim()) throw new ChangeRefusal("the title is empty");
+  if (LINE_BREAK.test(title)) throw new ChangeRefusal("the title has a line break");
+  return changeIssue(tracker, id, (issue) => tracker.update(issue, { title }));
 }
 
 export const commentOnIssue = (tracker, id, body) => changeIssue(tracker, id, (issue) => tracker.comment(issue, body));

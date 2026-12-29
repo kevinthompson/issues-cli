@@ -18,8 +18,10 @@ import { exec, readTextFile } from "../host.js";
 import { mainCheckout } from "../repository.js";
 import { cachedLookup } from "../lookups.js";
 import { bdMissing, bdFailed, beadsNotInitialized } from "./problems.js";
+import { keepBranch, keptBranches } from "./kept-branches.js";
 import { refuseUnknownLabels } from "./labels.js";
 import { bestMatches, searchedWords } from "./search.js";
+import { refuseStaleEdit } from "./stale-edit.js";
 
 /** @typedef {import("./index.js").Issue} Issue */
 /** @typedef {import("./index.js").Tracker} Tracker */
@@ -97,10 +99,11 @@ const openBlockers = (dependencies = []) =>
 /**
  * @param {BeadsRecord} record
  * @param {string[]} blockedBy
+ * @param {Map<string, string>} kept The branches kept-branches.js recorded.
  * @param {{ detailed?: boolean, blocks?: string[] | null }} [options]
  * @returns {Issue}
  */
-function toIssue(record, blockedBy, { detailed = false, blocks = null } = {}) {
+function toIssue(record, blockedBy, kept, { detailed = false, blocks = null } = {}) {
   return {
     id: record.id,
     title: record.title,
@@ -110,7 +113,7 @@ function toIssue(record, blockedBy, { detailed = false, blocks = null } = {}) {
     labels: record.labels ?? [],
     blockedBy,
     blocks,
-    branch: suggestedBranch(record),
+    branch: kept.get(record.id) ?? suggestedBranch(record),
     created: record.created_at,
     creator: record.created_by || null,
     creatorAvatar: null,
@@ -240,7 +243,7 @@ export async function beadsTracker({ root: projectRoot, on }) {
     if (!detail) return null;
     const blocked = await blockingDependencies(detail.id, "up");
     const blocks = blocked.filter((dependency) => dependency.status !== "closed").map((dependency) => dependency.id);
-    return toIssue(detail, openBlockers(detail.dependencies), { detailed: true, blocks });
+    return toIssue(detail, openBlockers(detail.dependencies), await keptBranches(root), { detailed: true, blocks });
   }
 
   // Every ID is checked before anything changes: each must name an issue, and each to remove must block this one.
@@ -309,16 +312,17 @@ export async function beadsTracker({ root: projectRoot, on }) {
     async list(scopeId, loads = new Set()) {
       const epic = scopes?.find((scope) => scope.id === scopeId && scope !== ALL_ISSUES_SCOPE);
       const parent = epic ? ["--parent", epic.id.slice(EPIC_SCOPE_PREFIX.length)] : [];
-      const [unfinishedRecords, closedRecords, blockers] = await Promise.all([
+      const [unfinishedRecords, closedRecords, blockers, kept] = await Promise.all([
         bd(["list", "--status", unfinished, ...parent, "--limit", "0"]),
         loads.has("done")
           ? bd(["list", "--status", "closed", ...parent, "--sort", "closed", "--limit", String(RECENTLY_CLOSED)])
           : [],
         openBlockersById(),
+        keptBranches(root),
       ]);
       /** @type {BeadsRecord[]} */
       const records = [...(unfinishedRecords ?? []), ...(closedRecords ?? [])];
-      return records.map((record) => toIssue(record, blockers.get(record.id) ?? []));
+      return records.map((record) => toIssue(record, blockers.get(record.id) ?? [], kept));
     },
     deferred: () => ["done"],
     recentlyClosed: RECENTLY_CLOSED,
@@ -327,34 +331,36 @@ export async function beadsTracker({ root: projectRoot, on }) {
     async search(words) {
       const wanted = searchedWords(words);
       if (!wanted.length) return [];
-      const [records, blockers] = await Promise.all([
+      const [records, blockers, kept] = await Promise.all([
         bd(["list", "--status", unfinished, "--limit", "0"]),
         openBlockersById(),
+        keptBranches(root),
       ]);
       /** @type {BeadsRecord[]} */
       const unfinishedRecords = records ?? [];
       return bestMatches(
-        unfinishedRecords.map((record) => toIssue(record, blockers.get(record.id) ?? [], { detailed: true })),
+        unfinishedRecords.map((record) => toIssue(record, blockers.get(record.id) ?? [], kept, { detailed: true })),
         wanted,
       );
     },
-    // A new body only saves over the body `issue` was read with, so edits made with `bd` meanwhile are never
+    // A new title or body only saves over the one `issue` was read with, so edits made with `bd` meanwhile are never
     // overwritten. Order has nowhere to go.
     async update(
       issue,
-      { status, priority, body, addLabels = [], removeLabels = [], addBlockers = [], removeBlockers = [] },
+      { status, priority, title, body, addLabels = [], removeLabels = [], addBlockers = [], removeBlockers = [] },
     ) {
       if (status !== undefined && !toBeads[status]) throw new Error(`Beads issues can't be set to ${status}`);
       if (addLabels.length || removeLabels.length) await changeLabels(issue, addLabels, removeLabels);
       if (addBlockers.length || removeBlockers.length) await changeBlockers(issue, addBlockers, removeBlockers);
-      if (body !== undefined) {
+      if (title !== undefined || body !== undefined) {
         const current = await get(issue.id);
-        if (!current) throw new Error(`${issue.id} no longer exists`);
-        if (current.body !== issue.body) throw new Error(`${issue.id} changed in Beads while you were editing it`);
+        refuseStaleEdit(issue, current, { title, body }, "in Beads");
+        if (title !== undefined) await keepBranch(root, issue.id, suggestedBranch(current));
       }
       const args = [
         ...(status !== undefined ? ["--status", toBeads[status]] : []),
         ...(priority !== undefined ? ["--priority", String(PRIORITY_TO_BEADS[priority])] : []),
+        ...(title !== undefined ? [`--title=${title}`] : []),
         ...(body !== undefined ? [`--description=${body}`] : []),
       ];
       if (args.length) await bd(["update", issue.id, ...args]);

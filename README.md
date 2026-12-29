@@ -47,6 +47,7 @@ Run the commands in any checkout of a repository. `issues --help` describes each
 | `publish-scope`, `publish-open`, `published`                | Publish and read the list and issue a client shows, through `~/.config/issues`.                     |
 | `announce-change`                                           | Tell clients watching `~/.config/issues` that an issue changed.                                     |
 | `start <id>`, `status <id> <status>`                        | Mark an issue in progress, or set its status.                                                       |
+| `title <id> <title>`                                        | Change an issue's title; an issue whose work has started stays on its branch.                       |
 | `edit <id>`, `check <id>`, `label <id>`                     | Replace an issue's body, check off its task-list items, and add or remove its labels.               |
 | `worktree <id>`, `worktree --branch <branch>`               | Create or reuse the worktree on an issue's or a branch's branch and print `cd <path>`.              |
 | `merge <id>`, `merge --check <id>`, `merge --verified <id>` | Merge an issue's branch into main and mark the issue done, or check it would merge.                 |
