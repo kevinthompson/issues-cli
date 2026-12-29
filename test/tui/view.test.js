@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { width } from "../../cli/tui/text.js";
+import { tintsFor } from "../../cli/tui/tints.js";
 import { render } from "../../cli/tui/view.js";
 import { issue, plain } from "../support/tui.js";
 
@@ -106,6 +107,23 @@ test("every line of the selected issue is highlighted across the pane, around it
   }
   for (const colored of ["\x1b[36m○", "\x1b[34m#1", "\x1b[31m▂▄▆█", "\x1b[33m●"])
     assert.ok(rows[0].text.includes(colored), JSON.stringify(rows[0].text));
+});
+
+test("headings and the selection stand out with tints on any background, without them and without color", () => {
+  const issues = [issue("#1", { status: "in-progress", priority: 1 }), issue("#2")];
+  const looks = [0, 0.1, 0.45, 0.55, 0.9, 1].map((brightness) => ({ tints: tintsFor(brightness) }));
+  for (const look of [...looks, { tints: null }, { tints: null, noColor: true }]) {
+    const { lines } = render(state({ issues, selectedId: "#2", ...look }), { columns: 36, rows: 40 });
+    const fillOf = (shown) =>
+      lines.find(({ text }) => plain([text]).includes(shown)).text.match(/^\x1b\[([\d;]+)m/)?.[1];
+    const [inProgress, unselected, todo, selected] = ["In progress", "Title of #1", "Todo", "Title of #2"].map(fillOf);
+    assert.equal(unselected, undefined);
+    assert.ok(inProgress && todo && selected);
+    assert.notEqual(selected, todo);
+    assert.notEqual(selected, inProgress);
+    if (look.tints) assert.notEqual(inProgress, todo);
+    if (look.noColor) for (const { text } of lines) assert.doesNotMatch(text, /\x1b\[[34]\d/);
+  }
 });
 
 test("an issue's first line has its status, ID, priority and labels, with its agent at the right", () => {

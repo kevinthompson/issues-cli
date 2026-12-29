@@ -19,6 +19,8 @@ const cyan = style("36");
 
 const UNDERLINED = "4";
 const INVERSE = "7";
+const WITHOUT_TINTS = { heading: UNDERLINED, inProgressHeading: UNDERLINED, selection: INVERSE };
+const COLOR_CODES = /\x1b\[3\dm/g;
 const inverse = style(INVERSE);
 
 const ACTIVITY_COLORS = { working: green, waiting: yellow };
@@ -81,7 +83,7 @@ function drawParts(parts, columns) {
     .join("");
 }
 
-function groupHeading({ id, label, issues }, columns) {
+function groupHeading({ id, label, issues }, tints, columns) {
   const start = `${" ".repeat(LIST_INDENT)}${statusIcon(GROUP_ICON_STATUSES[id] ?? id).icon} `;
   const count = `  ${issues.length}`;
   const name = truncate(label, columns - width(start) - width(count));
@@ -89,7 +91,9 @@ function groupHeading({ id, label, issues }, columns) {
     [bold, `${start}${name}`],
     [dim, count],
   ];
-  return line(filledRow(UNDERLINED, drawParts(heading, columns), columns));
+  return line(
+    filledRow(id === "in-progress" ? tints.inProgressHeading : tints.heading, drawParts(heading, columns), columns),
+  );
 }
 
 // The labels give way first, then the ID, then the agent's word, so that its dot always shows.
@@ -119,7 +123,7 @@ function factsLine(issue, activity, columns) {
   return agent ? `${padded(text, room)} ${ACTIVITY_COLORS[activity](agent)}` : text;
 }
 
-function issueLines(issue, { issues, activity, problems, selected }, columns) {
+function issueLines(issue, { issues, activity, problems, selectionCodes }, columns) {
   const indent = Math.max(0, Math.min(TEXT_INDENT, columns - MIN_TEXT_COLUMNS));
   const blocking = waitingIssues(issue, issues).map(clean).join(", ");
   const indented = (text, maxLines, color) =>
@@ -129,22 +133,27 @@ function issueLines(issue, { issues, activity, problems, selected }, columns) {
     ...indented(clean(issue.title), MAX_TITLE_LINES, normal),
     ...(blocking ? indented(`Blocking ${blocking}`, MAX_BLOCKING_LINES, dim) : []),
     ...indented(clean(problems.join(" ")), MAX_PROBLEM_LINES, yellow),
-  ].map((text) => line(selected ? filledRow(INVERSE, text, columns) : text, { issueId: issue.id }));
+  ].map((text) => line(selectionCodes ? filledRow(selectionCodes, text, columns) : text, { issueId: issue.id }));
 }
 
 function listContent(state, columns) {
   const { issues, selectedId, agents } = state;
+  const tints = state.tints ?? WITHOUT_TINTS;
   const problemsById = new Map(shownLeftovers(state).map(({ issue, problems }) => [issue.id, problems]));
   const lines = issues.length ? [] : message("No open issues", columns);
   let focus = [0, 0];
   for (const group of listedGroups(state)) {
     if (lines.length) lines.push(line());
-    lines.push(groupHeading(group, columns));
+    lines.push(groupHeading(group, tints, columns));
     for (const issue of group.issues) {
       const activity = agents.get(issue.branch)?.activity;
       const problems = problemsById.get(issue.id) ?? [];
       const selected = issue.id === selectedId;
-      const rows = issueLines(issue, { issues, activity, problems, selected }, columns);
+      const rows = issueLines(
+        issue,
+        { issues, activity, problems, selectionCodes: selected && tints.selection },
+        columns,
+      );
       if (selected) focus = [lines.length, lines.length + rows.length];
       lines.push(...rows);
     }
@@ -431,5 +440,7 @@ export function render(state, { columns, rows }) {
   const scroll = scrolled(state.scroll, focus, room, lines.length);
   const body = lines.slice(scroll, scroll + room);
   const padding = Array.from({ length: room - body.length }, () => line());
-  return { lines: [...header, ...body, ...padding, ...foot].slice(0, rows), scroll, room };
+  const drawn = [...header, ...body, ...padding, ...foot].slice(0, rows);
+  const withoutColor = ({ text, target }) => line(text.replace(COLOR_CODES, ""), target);
+  return { lines: state.noColor ? drawn.map(withoutColor) : drawn, scroll, room };
 }

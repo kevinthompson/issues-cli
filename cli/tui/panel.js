@@ -6,6 +6,7 @@ import { listedGroups } from "./groups.js";
 import { createPublisher } from "./publisher.js";
 import { createSetup } from "./setup.js";
 import { issueTabs } from "./tabs.js";
+import { tintsFor } from "./tints.js";
 import { activeIssue, activeLeftover, modeOf, render } from "./view.js";
 
 const REFRESH_INTERVAL = 60_000;
@@ -13,7 +14,17 @@ const REFRESH_INTERVAL = 60_000;
 // An error whose message is followed by a list, such as every reason a cleanup was refused.
 const errorListing = (message, items) => Object.assign(new Error(message), { items });
 
-export function createPanel({ tracker, adapter, agents, folder, command, draw, quit, now = Date.now }) {
+export function createPanel({
+  tracker,
+  adapter,
+  agents,
+  folder,
+  command,
+  noColor = false,
+  draw,
+  quit,
+  now = Date.now,
+}) {
   const state = {
     folder: null,
     repository: null,
@@ -33,6 +44,8 @@ export function createPanel({ tracker, adapter, agents, folder, command, draw, q
     notice: null,
     working: false,
     scroll: 0,
+    noColor,
+    tints: null,
   };
   let currentFolder = folder;
   let size = { columns: 36, rows: 24 };
@@ -449,6 +462,13 @@ export function createPanel({ tracker, adapter, agents, folder, command, draw, q
     paint();
   }
 
+  function setBackground(brightness) {
+    const tints = tintsFor(brightness);
+    if (isDeepStrictEqual(tints, state.tints)) return;
+    state.tints = tints;
+    paint();
+  }
+
   const unfinishedAction = () => (state.working ? state.notice?.text : null);
   const actionsFinished = () => latestAction;
 
@@ -466,6 +486,7 @@ export function createPanel({ tracker, adapter, agents, folder, command, draw, q
     press,
     click,
     resize,
+    setBackground,
     unfinishedAction,
     actionsFinished,
     close,
