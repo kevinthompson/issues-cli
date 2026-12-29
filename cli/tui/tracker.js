@@ -3,6 +3,7 @@
 // kept from an earlier call.
 import { stat } from "node:fs/promises";
 import { basename, dirname } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { exec } from "../../core/host.js";
 import { forgetLookups } from "../../core/lookups.js";
 import { mainCheckout } from "../../core/repository.js";
@@ -12,6 +13,8 @@ import { BEADS_NOT_INITIALIZED } from "../../core/trackers/problems.js";
 import { saveTrackerChoice, startCommand as startCommandSetting, trackerSetting } from "../../core/trackers/setting.js";
 import { AUTH_CHECKS, initializeMissingBeads } from "../auth.js";
 import { setIssueStatus } from "../change.js";
+import { claudeSessions } from "../claude-sessions.js";
+import { cleanUp, inspectCleanup, listCleanups, removalsOf } from "../cleanup.js";
 import { findIssue, listOpenIssues, trackerOf } from "../issue-lookup.js";
 import { NO_OUTPUT, openIssueWorktree } from "../worktree.js";
 
@@ -53,6 +56,41 @@ export const openWorktree = inProject(async (project, id) =>
   openIssueWorktree({ cwd: project.root, tracker: await trackerOf(project), id, output: NO_OUTPUT }),
 );
 export const startCommand = inProject(startCommandSetting);
+
+const claude = claudeSessions();
+
+// A finished issue's worktree, as the panel shows it. `issues cleanup` can wait for the session it runs in to end,
+// but the TUI would have to close first.
+function leftoverOf(inspection) {
+  const { issue, path, main, ownSession } = inspection;
+  const ownProblems = ownSession ? ["The Claude session this TUI runs in is using the worktree."] : [];
+  const problems = [...inspection.problems, ...ownProblems];
+  return { issue, path, main, problems, removals: path ? removalsOf(inspection) : [] };
+}
+
+async function inspectIssue(project, id) {
+  const tracker = await trackerOf(project);
+  return inspectCleanup({ issue: await findIssue(tracker, id), tracker, project, claude });
+}
+
+export const listLeftovers = inProject(async (project) => {
+  const cleanups = await listCleanups({ tracker: await trackerOf(project), project, onlyFinished: true, claude });
+  const firstByIssue = new Map(cleanups.toReversed().map((inspection) => [inspection.issue.id, inspection]));
+  return cleanups.filter((inspection) => firstByIssue.get(inspection.issue.id) === inspection).map(leftoverOf);
+});
+
+export const inspectLeftover = inProject(async (project, id) => leftoverOf(await inspectIssue(project, id)));
+
+// Removes the `confirmedRemovals` the person agreed to, or nothing when a check fails or they're no longer what a
+// cleanup would remove: { removed, problems }.
+export const cleanUpLeftover = inProject(async (project, id, confirmedRemovals) => {
+  const inspection = await inspectIssue(project, id);
+  const { problems, removals } = leftoverOf(inspection);
+  if (problems.length) return { removed: [], problems };
+  if (!isDeepStrictEqual(removals, confirmedRemovals))
+    return { removed: [], problems: ["What a cleanup would remove has changed since you were asked."] };
+  return cleanUp(inspection, claude);
+});
 
 export const hasTracker = inProject(async (project) => (await trackerSetting(project)) !== null);
 export const listTeams = inProject(() => linearTeams());

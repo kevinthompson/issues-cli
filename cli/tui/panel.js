@@ -1,19 +1,25 @@
 // The panel's state, and what keys, clicks and the passing of time do to it.
 import { isDeepStrictEqual } from "node:util";
 import { STATUSES } from "../../core/issue.js";
-import { openGroups } from "./groups.js";
+import { isInside } from "../claude-sessions.js";
+import { listedGroups } from "./groups.js";
 import { createPublisher } from "./publisher.js";
 import { createSetup } from "./setup.js";
 import { issueTabs } from "./tabs.js";
-import { activeIssue, modeOf, render } from "./view.js";
+import { activeIssue, activeLeftover, modeOf, render } from "./view.js";
 
 const REFRESH_INTERVAL = 60_000;
+
+// An error whose message is followed by a list, such as every reason a cleanup was refused.
+const errorListing = (message, items) => Object.assign(new Error(message), { items });
 
 export function createPanel({ tracker, adapter, agents, folder, command, draw, quit, now = Date.now }) {
   const state = {
     folder: null,
     repository: null,
     issues: null,
+    leftovers: [],
+    leftoversProblem: null,
     agents: new Map(),
     agentsProblem: null,
     hasAdapter: Boolean(adapter),
@@ -37,6 +43,8 @@ export function createPanel({ tracker, adapter, agents, folder, command, draw, q
   let visible = true;
   let closed = false;
   let latestAction = Promise.resolve();
+  let leftoversCheck = null;
+  let removedWorktree = null;
   const tabs = adapter && issueTabs(adapter);
   const publisher = createPublisher({
     publish: tracker.publishOpenIssue,
@@ -57,7 +65,7 @@ export function createPanel({ tracker, adapter, agents, folder, command, draw, q
     if (visible) publisher.show(shownIssue());
   }
 
-  const listedIssues = () => openGroups(state.issues ?? []).flatMap((group) => group.issues);
+  const listedIssues = () => listedGroups(state).flatMap((group) => group.issues);
   const isCurrent = (repository) => state.repository?.commonFolder === repository.commonFolder;
 
   function notify(tone, text) {
@@ -87,6 +95,7 @@ export function createPanel({ tracker, adapter, agents, folder, command, draw, q
       if (detail && state.detail === detail) detail.issue = issue;
       if (state.notice?.fromRefresh) state.notice = null;
       keepSelectionListed();
+      refreshLeftovers();
     } catch (error) {
       const hasTracker = isStale() || (await tracker.hasTracker(repository.root).catch(() => true));
       if (isStale()) return;
@@ -99,6 +108,27 @@ export function createPanel({ tracker, adapter, agents, folder, command, draw, q
       }
     }
     paint();
+  }
+
+  // Runs beside the list and the keys, since it asks git and the tracker about every worktree. One check runs at a
+  // time, and another follows it when the list was refreshed meanwhile.
+  async function refreshLeftovers() {
+    if (leftoversCheck) {
+      leftoversCheck.again = true;
+      return;
+    }
+    const check = { again: false };
+    leftoversCheck = check;
+    const checked = await tracker.listLeftovers(state.repository.root).then(
+      (leftovers) => ({ leftovers, leftoversProblem: null }),
+      (error) => ({ leftoversProblem: `Can't check for finished issues' worktrees: ${error.message}` }),
+    );
+    if (leftoversCheck !== check) return;
+    leftoversCheck = null;
+    Object.assign(state, checked);
+    if (state.issues) keepSelectionListed();
+    paint();
+    if (check.again) await refreshLeftovers();
   }
 
   // Resolves to whether the agents could be checked.
@@ -134,8 +164,11 @@ export function createPanel({ tracker, adapter, agents, folder, command, draw, q
       paint();
       return;
     }
+    leftoversCheck = null;
     const nothing = {
       issues: null,
+      leftovers: [],
+      leftoversProblem: null,
       agents: new Map(),
       agentsProblem: null,
       selectedId: null,
@@ -156,6 +189,10 @@ export function createPanel({ tracker, adapter, agents, folder, command, draw, q
     paint();
   }
 
+  // A terminal left in a worktree that was cleaned up has no repository to follow it to.
+  const isRemoved = async (folder) =>
+    removedWorktree !== null && isInside(folder, removedWorktree) && !(await tracker.repositoryAt(folder));
+
   async function followTerminal() {
     let folderToFollow = null;
     try {
@@ -167,7 +204,8 @@ export function createPanel({ tracker, adapter, agents, folder, command, draw, q
     } catch (error) {
       showAdapterProblem(error);
     }
-    if (folderToFollow && folderToFollow !== currentFolder) await followFolder(folderToFollow);
+    if (!folderToFollow || folderToFollow === currentFolder || (await isRemoved(folderToFollow))) return;
+    await followFolder(folderToFollow);
   }
 
   async function tick() {
@@ -188,7 +226,7 @@ export function createPanel({ tracker, adapter, agents, folder, command, draw, q
       const text = await task();
       state.notice = text ? { tone: "done", text } : null;
     } catch (error) {
-      state.notice = { tone: "error", text: error.message };
+      state.notice = { tone: "error", text: error.message, items: error.items };
     } finally {
       state.working = false;
     }
@@ -268,12 +306,52 @@ export function createPanel({ tracker, adapter, agents, folder, command, draw, q
       if (!(await refreshAgents())) return;
       const agent = state.agents.get(issue.branch);
       if (agent) return openAgent(issue.id, agent);
+      if (activeLeftover(state)?.id === issue.id) return `${issue.id} is finished and has no agent to open`;
       state.confirm = {
         question: `Start work on ${issue.id}?`,
         action: "start",
         accept: () => startIssue(issue),
       };
     });
+  }
+
+  function askToCleanUp() {
+    const issue = activeLeftover(state);
+    if (!issue || state.working) return;
+    const { repository } = state;
+    return showProgress(`Checking the worktree of ${issue.id}…`, async () => {
+      const leftover = await tracker.inspectLeftover(repository.root, issue.id);
+      if (!isCurrent(repository)) return;
+      if (leftover.problems.length) {
+        refreshLeftovers();
+        throw errorListing(`${issue.id} can't be cleaned up, so nothing was removed:`, leftover.problems);
+      }
+      state.confirm = {
+        question: `Clean up ${issue.id}? This removes:`,
+        items: leftover.removals,
+        action: "clean up",
+        accept: () => cleanUp(repository, leftover),
+      };
+    });
+  }
+
+  const cleanUp = (repository, { issue, path, main, removals }) =>
+    work(`Cleaning up ${issue.id}…`, async () => {
+      if (isInside(repository.root, path)) await followFolder(main);
+      const { removed, problems } = await tracker.cleanUpLeftover(main, issue.id, removals);
+      if (!removed.length) throw errorListing(`${issue.id} wasn't cleaned up:`, problems);
+      removedWorktree = path;
+      if (isCurrent(repository)) forgetLeftover(issue.id);
+      if (problems.length) throw errorListing(`Removed the worktree of ${issue.id}, but not everything:`, problems);
+      return `Cleaned up ${issue.id}`;
+    });
+
+  // Drops a check under way too, which could have seen the worktree before it was removed.
+  function forgetLeftover(issueId) {
+    leftoversCheck = null;
+    state.leftovers = state.leftovers.filter(({ issue }) => issue.id !== issueId);
+    if (state.detail?.issueId === issueId) closeDetail();
+    keepSelectionListed();
   }
 
   function moveSelection(step) {
@@ -295,7 +373,7 @@ export function createPanel({ tracker, adapter, agents, folder, command, draw, q
     paint();
   }
 
-  const shared = { s: openMenu, w: openAgentOrAskToStart, r: refresh, q: quit };
+  const shared = { s: openMenu, w: openAgentOrAskToStart, c: askToCleanUp, r: refresh, q: quit };
   const steps = (move, page) => ({
     up: () => move(-1),
     k: () => move(-1),

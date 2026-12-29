@@ -1,6 +1,6 @@
-// `issues tui`: the issues panel, which lists a repository's issues, shows one, sets its status and sets up a
-// tracker. It takes over the terminal it runs in and ends the process when it closes. panel.js holds its state, keys
-// and clicks, and view.js draws it.
+// `issues tui`: the issues panel, which lists a repository's issues, shows one, sets its status, cleans up a
+// finished one's worktree and sets up a tracker. It takes over the terminal it runs in and ends the process when it
+// closes. panel.js holds its state, keys and clicks, and view.js draws it.
 //
 // A terminal app's wrapper starts it with runTui and an adapter, through which it opens tabs and follows the focused
 // terminal. Without one, it stays on the repository it started in and doesn't offer what needs tabs.

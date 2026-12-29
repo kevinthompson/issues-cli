@@ -16,7 +16,16 @@ export function createSetup({ state, tracker, work, paint }) {
   function enter() {
     if (state.setup) return;
     const setup = { teams: null, selected: 0, problem: null };
-    Object.assign(state, { setup, issues: null, selectedId: null, detail: null, menu: null, confirm: null, scroll: 0 });
+    const nothing = {
+      issues: null,
+      leftovers: [],
+      leftoversProblem: null,
+      selectedId: null,
+      detail: null,
+      menu: null,
+      confirm: null,
+    };
+    Object.assign(state, nothing, { setup, scroll: 0 });
   }
 
   function leave() {

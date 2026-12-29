@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,7 +9,8 @@ import { writeSettings } from "../support/settings.js";
 import { useTracker } from "../support/tracker.js";
 import { issue } from "../support/tui.js";
 
-const { checkTracker, hasTracker, openWorktree, publishOpenIssue } = await import("../../cli/tui/tracker.js");
+const { checkTracker, cleanUpLeftover, hasTracker, inspectLeftover, listLeftovers, openWorktree, publishOpenIssue } =
+  await import("../../cli/tui/tracker.js");
 
 function repositoryWithOrigin(t, origin) {
   const root = createRepository(temporaryFolder(t));
@@ -102,4 +103,39 @@ test("publishing an issue again replaces what another panel published since", as
   writeFileSync(published, JSON.stringify({ root: "/api" }));
   await publishOpenIssue(open);
   assert.equal(readFileSync(published, "utf8"), ours);
+});
+
+// Puts a claude that lists no sessions first on the PATH.
+function useClaudeWithoutSessions(t, folder) {
+  const bin = join(folder, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "claude"), "#!/bin/sh\necho '[]'\n");
+  chmodSync(join(bin, "claude"), 0o755);
+  const { PATH } = process.env;
+  process.env.PATH = `${bin}:${PATH}`;
+  t.after(() => (process.env.PATH = PATH));
+}
+
+test("only finished issues' worktrees are leftovers, and nothing is removed that wasn't agreed to", async (t) => {
+  const folder = temporaryFolder(t);
+  const root = createRepository(folder);
+  useClaudeWithoutSessions(t, folder);
+  const issues = [
+    issue("#7", { branch: "7-done", status: "done" }),
+    issue("#8", { branch: "8-open", status: "in-progress" }),
+  ];
+  for (const { branch } of issues) git(root, "worktree", "add", "-q", "-b", branch, join(folder, branch));
+  const get = async (id) => issues.find((each) => each.id === id) ?? null;
+  useTracker(t, { kind: "github", repo: "owner/name", get, list: async () => issues });
+
+  const [found, ...others] = await listLeftovers(root);
+  assert.deepEqual(others, []);
+  const removals = [`worktree ${join(folder, "7-done")}`, "branch 7-done"];
+  assert.deepEqual([found.issue.id, found.removals, found.problems], ["#7", removals, []]);
+  assert.deepEqual((await inspectLeftover(root, "#8")).problems, ["#8 is In progress, not Done."]);
+
+  const outcome = await cleanUpLeftover(root, "#7", [...removals, "Claude session a1"]);
+  assert.deepEqual(outcome.removed, []);
+  assert.match(outcome.problems[0], /has changed/);
+  assert.ok(existsSync(join(folder, "7-done")));
 });

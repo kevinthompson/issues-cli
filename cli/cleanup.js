@@ -23,6 +23,7 @@ const SESSION_POLL_MS = 10 * 1000;
 const SESSION_LIMIT_MS = 30 * 60 * 1000;
 const FINISHED_STATES = ["done", "stopped"];
 const ALL_GROUPS = new Set(["backlog", "done", "canceled"]);
+const FINISHED_STATUSES = ["done", "canceled"];
 
 export const cleanupLog = () => join(home(), ".local/share/issues/cleanup.log");
 
@@ -164,9 +165,10 @@ async function firstIssue(ids, isOnBranch, tracker) {
   return null;
 }
 
-// inspectCleanup's answer for each linked worktree on an issue's branch. The branch's name finds most issues; the
-// tracker's list finds one worked on in a pull request from another branch.
-export async function listCleanups({ tracker, project, claude = claudeSessions() }) {
+// inspectCleanup's answer for each linked worktree on an issue's branch, or only a finished issue's with
+// `onlyFinished`. The branch's name finds most issues; the tracker's list finds one worked on in a pull request from
+// another branch.
+export async function listCleanups({ tracker, project, onlyFinished = false, claude = claudeSessions() }) {
   const main = await mainCheckout(project.root, project.on);
   const checkoutList = await checkouts(main);
   const candidates = checkoutList.slice(1).filter(({ branch }) => branch && !MAIN_BRANCHES.includes(branch));
@@ -189,30 +191,39 @@ export async function listCleanups({ tracker, project, claude = claudeSessions()
   ]);
   const onIssues = candidates
     .map((worktree, index) => ({ worktree, issue: issues[index] }))
-    .filter(({ issue }) => issue);
+    .filter(({ issue }) => issue && (!onlyFinished || FINISHED_STATUSES.includes(issue.status)));
   return Promise.all(
     onIssues.map(({ worktree, issue }) => inspectWorktree({ issue, worktree, checkoutList, sessions, main })),
   );
 }
 
+// What cleanUp removes for an inspection, a line each: the worktree, the branch, then each session.
+export const removalsOf = ({ path, branch, finishedSessions }) => [
+  `worktree ${path}`,
+  `branch ${branch}`,
+  ...finishedSessions.map((session) => `Claude session ${sessionName(session)}`),
+];
+
 // Removes what an inspection without problems found: { removed, problems }. The sessions go last, since claude rm
 // makes checks of its own on a worktree that's still there, such as for commits no remote has.
-export async function cleanUp({ path, branch, head, main, finishedSessions }, claude = claudeSessions()) {
+export async function cleanUp(inspection, claude = claudeSessions()) {
+  const { path, branch, head, main, finishedSessions } = inspection;
+  const [worktreeRemoval, branchRemoval, ...sessionRemovals] = removalsOf(inspection);
   const removal = await exec("git", ["worktree", "remove", path], { cwd: main, timeout: REMOVAL_TIMEOUT_MS });
   if (removal.code !== 0) return { removed: [], problems: [`Couldn't remove ${path}: ${lastLine(removal.stderr)}`] };
-  const removed = [`worktree ${path}`];
+  const removed = [worktreeRemoval];
   const problems = [];
   const currentHead = (await git(main, "rev-parse", "--verify", `refs/heads/${branch}`)).out;
   if (currentHead !== head) problems.push(`Kept the branch ${branch}, which changed during the cleanup.`);
   else {
     const deletion = await git(main, "branch", "-D", branch);
-    if (deletion.ok) removed.push(`branch ${branch}`);
+    if (deletion.ok) removed.push(branchRemoval);
     else problems.push(`Couldn't delete the branch ${branch}: ${lastLine(deletion.err)}`);
   }
-  for (const session of finishedSessions) {
+  for (const [index, session] of finishedSessions.entries()) {
     try {
       await claude.remove(session.id, main);
-      removed.push(`Claude session ${sessionName(session)}`);
+      removed.push(sessionRemovals[index]);
     } catch (error) {
       problems.push(`Couldn't remove Claude session ${sessionName(session)}: ${error.message}`);
     }

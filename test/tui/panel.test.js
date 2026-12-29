@@ -19,6 +19,7 @@ async function openPanel(overrides = {}) {
       calls.push(["worktree", ...args]);
       return { path: "/worktree" };
     },
+    listLeftovers: async () => [],
     lastChange: async () => 0,
     publishOpenIssue: async (open) => published.push(open && { root: open.root, issueId: open.issue.id }),
     ...overrides.tracker,
@@ -454,4 +455,155 @@ test("closing a panel in a hidden tab leaves what another panel published", asyn
   await panel.tick();
   await panel.close();
   assert.deepEqual(published.at(-1), { root: "/web", issueId: "#1" });
+});
+
+const settle = () => new Promise(setImmediate);
+const LONG_PATH = "/home/sam/.local/share/issues/worktrees/a-long-repository-name/9-a-branch-with-a-very-long-name/end";
+const leftover = (fields) => ({
+  issue: issue("#9", { status: "done", branch: "9-old" }),
+  path: LONG_PATH,
+  main: "/web",
+  problems: [],
+  removals: [`worktree ${LONG_PATH}`, "branch 9-old", "Claude session a1 (old work)"],
+  ...fields,
+});
+
+// A panel with a finished issue #9 whose worktree a fake cleanup removes.
+async function openPanelWithLeftover({ found = leftover(), result, tracker, ...overrides } = {}) {
+  const cleanups = [];
+  let leftovers = [found];
+  const opened = await openPanel({
+    ...overrides,
+    tracker: {
+      listLeftovers: async () => leftovers,
+      inspectLeftover: async () => found,
+      cleanUpLeftover: async (...args) => {
+        cleanups.push(args);
+        const outcome = result ?? { removed: found.removals, problems: [] };
+        if (outcome.removed.length) leftovers = [];
+        return outcome;
+      },
+      ...tracker,
+    },
+  });
+  await settle();
+  return { ...opened, cleanups };
+}
+
+test("cleaning up a finished issue names everything it removes, asks first, and drops the issue", async () => {
+  const { panel, cleanups, screen } = await openPanelWithLeftover();
+  assert.match(screen(), /Todo \(2\)[^]*Finished, with a worktree \(1\)\n #9/);
+  assert.doesNotMatch(screen(), /clean up/);
+  await panel.press("c");
+  assert.equal(panel.state.confirm, null);
+  await panel.press("pagedown");
+  assert.match(screen(), /c +clean up/);
+  assert.doesNotMatch(screen(), /w +start/);
+  await panel.press("c");
+  assert.match(screen(), /Clean up #9\? This removes:/);
+  const unwrapped = screen().replace(/\n +/g, "").replace(/\s/g, "");
+  for (const removal of leftover().removals) assert.ok(unwrapped.includes(removal.replace(/\s/g, "")), removal);
+  assert.deepEqual(cleanups, []);
+  await panel.press("y");
+  assert.deepEqual(cleanups, [["/web", "#9", leftover().removals]]);
+  assert.match(screen(), /Cleaned up #9/);
+  assert.doesNotMatch(screen(), /Finished, with a worktree/);
+});
+
+test("any key but y cancels a cleanup", async () => {
+  const { panel, cleanups, screen } = await openPanelWithLeftover();
+  await panel.press("pagedown");
+  await panel.press("c");
+  await panel.press("enter");
+  assert.equal(panel.state.confirm, null);
+  assert.deepEqual(cleanups, []);
+  assert.match(screen(), /#9/);
+});
+
+test("an issue that can't be cleaned up shows every reason and is never asked about", async () => {
+  const problems = ["The worktree is locked.", "9-old isn't merged into main."];
+  const { panel, cleanups, screen } = await openPanelWithLeftover({ found: leftover({ problems }) });
+  assert.match(screen(), /The worktree is locked/);
+  await panel.press("pagedown");
+  await panel.press("c");
+  assert.match(screen(), /#9 can't be cleaned up[^]*• The worktree is locked\.\n• 9-old isn't merged into main\./);
+  await panel.press("y");
+  assert.deepEqual(cleanups, []);
+});
+
+test("a cleanup refused after the answer keeps the issue, and one that leaves something says what", async () => {
+  const refused = await openPanelWithLeftover({ result: { removed: [], problems: ["A session is working."] } });
+  await refused.panel.press("pagedown");
+  await refused.panel.press("c");
+  await refused.panel.press("y");
+  assert.match(refused.screen(), /#9 wasn't cleaned up:\n• A session is working/);
+  assert.match(refused.screen(), /Finished, with a worktree/);
+
+  const partial = await openPanelWithLeftover({ result: { removed: ["worktree"], problems: ["Kept the branch."] } });
+  await partial.panel.press("pagedown");
+  await partial.panel.press("c");
+  await partial.panel.press("y");
+  assert.match(partial.screen(), /not\s+everything:\n• Kept the branch/);
+  assert.doesNotMatch(partial.screen(), /Finished, with a worktree/);
+});
+
+test("the list and the keys work while leftovers are checked, and a failed check keeps the open issues", async () => {
+  let failCheck;
+  const listLeftovers = () => new Promise((_, reject) => (failCheck = reject));
+  const { panel, screen } = await openPanel({ tracker: { listLeftovers } });
+  await panel.press("j");
+  assert.equal(panel.state.selectedId, "#2");
+  failCheck(new Error("gh took too long"));
+  await settle();
+  assert.match(screen(), /Title of #2/);
+  assert.match(screen(), /Can't check for finished issues'\s+worktrees: gh took too long/);
+});
+
+test("an issue that's open again isn't offered a cleanup", async () => {
+  const listIssues = async () => [issue("#9")];
+  const { panel, screen } = await openPanelWithLeftover({ tracker: { listIssues } });
+  assert.doesNotMatch(screen(), /Finished|clean up/);
+  await panel.press("c");
+  assert.equal(panel.state.confirm, null);
+});
+
+test("a check that began before a cleanup doesn't bring the issue back", async () => {
+  let change = 0;
+  let checks = 0;
+  let finishSlowCheck;
+  const listLeftovers = async () => {
+    checks++;
+    if (checks === 2) return new Promise((resolve) => (finishSlowCheck = resolve));
+    return checks === 1 ? [leftover()] : [];
+  };
+  const tracker = { listLeftovers, lastChange: async () => change };
+  const { panel, screen } = await openPanelWithLeftover({ tracker });
+  await panel.press("pagedown");
+  change = 1;
+  await panel.tick();
+  await panel.press("c");
+  await panel.press("y");
+  finishSlowCheck([leftover()]);
+  await settle();
+  assert.doesNotMatch(screen(), /Finished, with a worktree/);
+});
+
+test("cleaning up the worktree the panel is in moves it to the main checkout, where it stays", async () => {
+  let isRemoved = false;
+  const repositoryAt = async (root) =>
+    root === LONG_PATH && isRemoved ? null : { root, commonFolder: "/web/.git", name: "web" };
+  const cleanUpLeftover = async () => {
+    isRemoved = true;
+    return { removed: ["worktree"], problems: [] };
+  };
+  const adapter = { folderToFollow: async () => LONG_PATH };
+  const { panel, screen } = await openPanelWithLeftover({ tracker: { repositoryAt, cleanUpLeftover }, adapter });
+  await panel.tick();
+  assert.equal(panel.state.repository.root, LONG_PATH);
+  await panel.press("pagedown");
+  await panel.press("c");
+  await panel.press("y");
+  await panel.tick();
+  assert.equal(panel.state.repository.root, "/web");
+  assert.match(screen(), /Cleaned up #9/);
 });
