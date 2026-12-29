@@ -317,6 +317,7 @@ function issueActionHints(state) {
   return [
     ["s", "status"],
     ...(state.prioritized ? [["p", "priority"]] : []),
+    ["e", "edit"],
     ...(offersAgent ? [["w", hasAgent ? "open agent" : "start"]] : []),
     ...(isLeftover ? [["c", "clean up"]] : []),
   ];

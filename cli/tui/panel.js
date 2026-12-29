@@ -19,6 +19,7 @@ export function createPanel({
   tracker,
   adapter,
   agents,
+  editor,
   folder,
   command,
   noColor = false,
@@ -64,7 +65,7 @@ export function createPanel({
   const tabs = adapter && issueTabs(adapter);
   const publisher = createPublisher({
     publish: tracker.publishOpenIssue,
-    onError: (error) => notify("error", `Can't tell Claude which issue is open: ${error.message}`),
+    onError: (error) => notifyInBackground({ text: `Can't tell Claude which issue is open: ${error.message}` }),
   });
 
   function shownIssue() {
@@ -86,6 +87,13 @@ export function createPanel({
 
   function notify(tone, text) {
     state.notice = { tone, text };
+    paint();
+  }
+
+  // An error from work the person didn't ask for never replaces a notice that says where their text is kept.
+  function notifyInBackground(notice) {
+    if (state.notice?.keepsText) return;
+    state.notice = { tone: "error", ...notice };
     paint();
   }
 
@@ -125,7 +133,7 @@ export function createPanel({
       if (isStale()) return;
       if (hasTracker) {
         setup.leave();
-        state.notice = { tone: "error", text: error.message, fromRefresh: true };
+        notifyInBackground({ text: error.message, fromRefresh: true });
       } else {
         setup.enter();
         if (state.notice?.fromRefresh) state.notice = null;
@@ -203,7 +211,8 @@ export function createPanel({
       confirm: null,
       setup: null,
     };
-    Object.assign(state, nothing, { scroll: 0, folder: nextFolder, repository }, state.working ? {} : { notice: null });
+    Object.assign(state, nothing, { scroll: 0, folder: nextFolder, repository });
+    if (!state.working && !state.notice?.keepsText) state.notice = null;
     paint();
     await refresh();
   }
@@ -252,7 +261,7 @@ export function createPanel({
       const text = await task();
       state.notice = text ? { tone: "done", text } : null;
     } catch (error) {
-      state.notice = { tone: "error", text: error.message, items: error.items };
+      state.notice = { tone: "error", text: error.message, items: error.items, keepsText: error.keepsText };
     } finally {
       state.working = false;
     }
@@ -278,6 +287,17 @@ export function createPanel({
       return `${capitalized(property)} of ${issueId} set`;
     });
   };
+
+  function editText() {
+    const issueId = activeIssue(state)?.id;
+    if (!issueId || state.working) return;
+    const { root } = state.repository;
+    return work(`Editing ${issueId}…`, async () => {
+      const issue = await tracker.showIssue(root, issueId);
+      const saved = await editor.edit(issue, (edits) => tracker.saveText(root, issue, edits));
+      return saved ? `Saved ${issueId}` : `${issueId} wasn't changed, so nothing was saved`;
+    });
+  }
 
   async function openAgent(issueId, { sessionId, worktree }) {
     if (sessionId) {
@@ -408,6 +428,7 @@ export function createPanel({
   const shared = {
     s: openStatusMenu,
     p: openPriorityMenu,
+    e: editText,
     w: openAgentOrAskToStart,
     c: askToCleanUp,
     r: refresh,

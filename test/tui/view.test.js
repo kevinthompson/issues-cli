@@ -201,9 +201,13 @@ const hints = (fields, columns) => plain(footerLines(fields, columns)).split("\n
 const list = { issues: [issue("#1")], selectedId: "#1" };
 
 test("the list's hints line up in as many columns as fit", () => {
-  assert.deepEqual(hints(list, 36), ["↑↓ select  enter open     s status", "w  start   r     refresh  q close"]);
-  assert.deepEqual(hints(list, 60), ["↑↓ select  enter open  s status  w start  r refresh  q close"]);
-  assert.equal(hints(list, 59).length, 2);
+  assert.deepEqual(hints(list, 36), [
+    "↑↓ select  enter open   s status",
+    "e  edit    w     start  r refresh",
+    "q  close",
+  ]);
+  assert.deepEqual(hints(list, 68), ["↑↓ select  enter open  s status  e edit  w start  r refresh  q close"]);
+  assert.equal(hints(list, 67).length, 2);
 });
 
 test("a hint's key is bold and its action dim", () => {
@@ -212,7 +216,11 @@ test("a hint's key is bold and its action dim", () => {
 
 test("an open issue, the status menu and the start confirmation use the same grid", () => {
   const detail = { issueId: "#1", issue: issue("#1") };
-  assert.deepEqual(hints({ detail }, 36), ["↑↓ scroll  esc back     s status", "w  start   r   refresh  q close"]);
+  assert.deepEqual(hints({ detail }, 36), [
+    "↑↓ scroll  esc back   s status",
+    "e  edit    w   start  r refresh",
+    "q  close",
+  ]);
   assert.deepEqual(hints({ ...list, menu: { issueId: "#1", property: "status", values: ["todo"], selected: 0 } }, 24), [
     "↑↓  select  enter set",
     "esc cancel",
@@ -224,7 +232,15 @@ test("an open issue, the status menu and the start confirmation use the same gri
 });
 
 test("a pane too narrow to line up the hints splits only those wider than it", () => {
-  assert.deepEqual(hints(list, 10), ["↑↓ select", "enter open", "s status", "w start", "r refresh", "q close"]);
+  assert.deepEqual(hints(list, 10), [
+    "↑↓ select",
+    "enter open",
+    "s status",
+    "e edit",
+    "w start",
+    "r refresh",
+    "q close",
+  ]);
   assert.deepEqual(hints({ ...list, confirm: { question: "Start work on #1?", action: "start" } }, 14).slice(-3), [
     "y start",
     "any other key",

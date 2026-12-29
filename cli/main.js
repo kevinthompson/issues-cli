@@ -46,7 +46,8 @@ prints this help and exits with 2.
 
 Commands:
   tui                      Open the issues panel in this terminal: list the repository's issues, read one, set its
-                           status or priority, clean up a finished one's worktree, or choose the repository's tracker.
+                           status or priority, edit its title and description in $VISUAL or $EDITOR, clean up a finished
+                           one's worktree, or choose the repository's tracker.
                            Its footer shows its keys
   tracker [--json]         Print the tracker the repository's issues live in: its kind, name, Linear team or GitHub repository
   show <id> [--json]       Print an issue as the tracker reads it: title, status, labels, unfinished blockers, the

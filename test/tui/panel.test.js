@@ -40,6 +40,7 @@ async function openPanel(overrides = {}) {
     tracker,
     adapter: adapter || null,
     agents,
+    editor: overrides.editor,
     folder: "/web",
     command: "command" in overrides ? overrides.command : "agent",
     draw,
@@ -665,4 +666,65 @@ test("cleaning up the worktree the panel is in moves it to the main checkout, wh
   await panel.tick();
   assert.equal(panel.state.repository.root, "/web");
   assert.match(screen(), /Cleaned up #9/);
+});
+
+for (const [place, keys] of [
+  ["the selected issue", []],
+  ["an open issue", ["enter"]],
+]) {
+  test(`editing ${place} saves over the issue as it was read, then shows what was saved`, async () => {
+    let stored = issue("#1", { title: "Old title", body: "Old body" });
+    const saves = [];
+    const { panel, screen } = await openPanel({
+      tracker: {
+        listIssues: async () => [stored],
+        showIssue: async () => stored,
+        saveText: async (root, read, edits) => {
+          saves.push([root, read, edits]);
+          stored = { ...stored, ...edits };
+        },
+      },
+      editor: {
+        edit: async (_, save) => {
+          await save({ title: "New title" });
+          return true;
+        },
+      },
+    });
+    const read = stored;
+    for (const key of keys) await panel.press(key);
+    assert.match(screen(), /e +edit/);
+    await panel.press("e");
+    assert.deepEqual(saves, [["/web", read, { title: "New title" }]]);
+    assert.match(screen(), /New title/);
+    assert.match(screen(), /Saved #1/);
+  });
+}
+
+test("an edit without changes says so", async () => {
+  const { panel, screen } = await openPanel({ editor: { edit: async () => false } });
+  await panel.press("e");
+  assert.match(screen(), /#1 wasn't changed, so nothing was\s+saved/);
+});
+
+test("where unsaved text is kept stays on screen when the refresh after it fails too", async () => {
+  let offline = false;
+  const { panel, screen } = await openPanel({
+    tracker: {
+      hasTracker: async () => true,
+      listIssues: async () => {
+        if (offline) throw new Error("no network");
+        return [issue("#1")];
+      },
+    },
+    editor: {
+      edit: async () => {
+        offline = true;
+        throw Object.assign(new Error("Not saved: no network."), { items: ["/kept/1.md"], keepsText: true });
+      },
+    },
+  });
+  await panel.press("e");
+  assert.match(screen(), /Not saved: no network\./);
+  assert.match(screen(), /\/kept\/1\.md/);
 });
