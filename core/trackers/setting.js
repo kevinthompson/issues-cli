@@ -22,7 +22,9 @@
 // worktreeSetup is a shell command `issues
 // worktree` runs in each new checkout (cli/worktree.js). worktreeFolder, optional at the top level and in any entry,
 // an entry's winning, is the folder `issues worktree` puts new checkouts under, ~ for the home folder;
-// worktreeFolder resolves it, ~/.local/share/issues/worktrees without either.
+// worktreeFolder resolves it, ~/.local/share/issues/worktrees without either. startCommand, optional in the same
+// places, is the shell command that starts work on an issue in a new tab (cli/tui/), <issueId> standing for the
+// issue's ID; startCommand resolves it, Claude's /issues:work without either.
 // Keys it doesn't know, such as the retired workModel, workEffort and workPrompt, are ignored and kept when an entry
 // is saved. That includes settings a client keeps in its own file, which it moves out of this one with heldSettings
 // and removeSettings.
@@ -51,6 +53,7 @@ import { badApprovalSetting, badSetting, settingsUnreadable } from "./problems.j
  * @property {boolean} [pushAfterMerge]
  * @property {string} [worktreeSetup]
  * @property {string} [worktreeFolder]
+ * @property {string} [startCommand]
  * @property {string} [merge]
  * @property {string} [complete]
  */
@@ -62,13 +65,14 @@ import { badApprovalSetting, badSetting, settingsUnreadable } from "./problems.j
  * @property {boolean} [waitForChecks]
  * @property {boolean} [pushAfterMerge]
  * @property {string} [worktreeFolder]
+ * @property {string} [startCommand]
  * @property {string} [merge]
  * @property {string} [complete]
  * @property {Record<string, Setting>} [repos]
  */
 
 /**
- * @typedef {{ worktreeSetup?: string | null }} RepositoryChanges
+ * @typedef {{ worktreeSetup?: string | null, worktreeFolder?: string | null, startCommand?: string | null }} RepositoryChanges
  * @import { Project } from "./index.js"
  */
 
@@ -82,6 +86,7 @@ export const DEFAULT_PUSH_AFTER_MERGE = false;
 const RETIRED_MERGES = ["auto", "review", "pull-request"];
 const RETIRED_COMPLETES = ["merged", "pull-request-open", "pull-request-passing"];
 export const DEFAULT_WORKTREE_FOLDER = "~/.local/share/issues/worktrees";
+export const DEFAULT_START_COMMAND = 'claude "/issues:work <issueId>"';
 /**
  * @param {string} path
  */
@@ -165,6 +170,8 @@ function checkApproval(
 function checkSharedSettings(settings, where) {
   if (settings?.worktreeFolder != null && typeof settings.worktreeFolder !== "string")
     throw badSetting(`${where} has a worktreeFolder that isn't text`);
+  if (settings?.startCommand != null && typeof settings.startCommand !== "string")
+    throw badSetting(`${where} has a startCommand that isn't text`);
   checkApproval(settings ?? {}, where);
 }
 
@@ -308,6 +315,17 @@ export async function worktreeFolder(project) {
   return expandHome(setting?.worktreeFolder?.trim() || settings.worktreeFolder?.trim() || DEFAULT_WORKTREE_FOLDER);
 }
 
+// The command that starts work on an issue in a new tab: the entry's startCommand, else the top level's, else the
+// default.
+/**
+ * @param {Project} project
+ */
+export async function startCommand(project) {
+  const setting = await trackerSetting(project),
+    settings = await topLevelSettings();
+  return setting?.startCommand?.trim() || settings.startCommand?.trim() || DEFAULT_START_COMMAND;
+}
+
 // The repository's name without its owner: the GitHub repository's for GitHub, else the main checkout's folder's.
 /**
  * @param {string} main
@@ -407,7 +425,7 @@ export async function saveApprovalSettings(
   });
 }
 
-export const REPOSITORY_KEYS = ["worktreeSetup", "worktreeFolder"];
+export const REPOSITORY_KEYS = ["worktreeSetup", "worktreeFolder", "startCommand"];
 
 // The entry's own worktreeSetup, null where unset or blank.
 /**
@@ -423,12 +441,12 @@ export async function repositorySettings(project) {
  */
 function checkRepositoryChanges(changes) {
   for (const [key, value] of Object.entries(changes)) {
-    if (!REPOSITORY_KEYS.includes(key)) throw badSetting(`${key} isn't a worktree setting`);
+    if (!REPOSITORY_KEYS.includes(key)) throw badSetting(`${key} isn't a setting for one repository`);
     if (value != null && typeof value !== "string") throw badSetting(`${key} must be text`);
   }
 }
 
-// Sets the settings in `changes`, { worktreeSetup, worktreeFolder }, in the existing entry of the repository whose main checkout is
+// Sets the settings in `changes`, any of REPOSITORY_KEYS, in the existing entry of the repository whose main checkout is
 // `main`. A null or blank value removes the key. It changes no other key, and writes nothing for a value
 // trackerSetting would refuse or a repository without an entry.
 /**
@@ -505,7 +523,7 @@ export async function removeView(main, name) {
   });
 }
 
-export const TOP_LEVEL_KEYS = [...APPROVAL_QUESTION_KEYS, "worktreeFolder"];
+export const TOP_LEVEL_KEYS = [...APPROVAL_QUESTION_KEYS, "worktreeFolder", "startCommand"];
 
 // Sets the settings in `changes`, any of TOP_LEVEL_KEYS, at the top level of issues.json, creating the file if
 // needed. Text is trimmed, and a null or blank value removes the key, so each repository's own value or the

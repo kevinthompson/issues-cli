@@ -8,6 +8,7 @@ import {
   abbreviateHome,
   APPROVAL_QUESTION_KEYS,
   approvalSources,
+  DEFAULT_START_COMMAND,
   DEFAULT_WORKTREE_FOLDER,
   expandHome,
   linearViews,
@@ -27,7 +28,7 @@ export class ConfigUsageError extends Error {}
 
 const BOOLEAN_KEYS = ["waitForChecks", "pushAfterMerge"];
 const ENTRY_ONLY_KEYS = ["worktreeSetup"];
-const CHANGEABLE_KEYS = [...APPROVAL_QUESTION_KEYS, "worktreeSetup", "worktreeFolder"];
+const CHANGEABLE_KEYS = [...APPROVAL_QUESTION_KEYS, "worktreeSetup", "worktreeFolder", "startCommand"];
 
 async function refusingSaves(save) {
   try {
@@ -164,6 +165,7 @@ async function shownSettings(project) {
       textOrNull(topLevel.worktreeFolder),
       DEFAULT_WORKTREE_FOLDER,
     ),
+    startCommand: sourced(textOrNull(entry?.startCommand), textOrNull(topLevel.startCommand), DEFAULT_START_COMMAND),
     views: sourced(entry?.views, null, null),
   };
 }

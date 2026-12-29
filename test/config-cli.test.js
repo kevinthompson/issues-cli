@@ -67,6 +67,7 @@ for (const [key, value, saved] of [
   ["pushAfterMerge", "false", false],
   ["worktreeSetup", "npm install", "npm install"],
   ["worktreeFolder", "~/worktrees", "~/worktrees"],
+  ["startCommand", "agent <issueId>", "agent <issueId>"],
 ]) {
   test(`config set and clear ${key} change only the repository's entry`, async (t) => {
     const repository = repositoryWith(t, { tracker: "beads" });
@@ -84,6 +85,7 @@ for (const [key, value, saved] of [
   ["waitForChecks", "true", true],
   ["pushAfterMerge", "true", true],
   ["worktreeFolder", "~/worktrees", "~/worktrees"],
+  ["startCommand", "agent <issueId>", "agent <issueId>"],
 ]) {
   test(`config set and clear ${key} --all change only the top level`, async (t) => {
     const repository = repositoryWith(t, { tracker: "beads" });
@@ -94,6 +96,16 @@ for (const [key, value, saved] of [
     assert.equal(readSettings()[key], undefined);
   });
 }
+
+test("setting startCommand prints the entry's, else the top level's, else the default", async (t) => {
+  const settingFor = async (entry, topLevel) => {
+    repositoryWith(t, { tracker: "beads", ...entry }, topLevel);
+    return (await run(t, ["setting", "startCommand"])).out;
+  };
+  assert.equal(await settingFor({ startCommand: "entry" }, { startCommand: "top" }), "entry");
+  assert.equal(await settingFor({}, { startCommand: "top" }), "top");
+  assert.equal(await settingFor({}, {}), 'claude "/issues:work <issueId>"');
+});
 
 test("config set replaces a retired merge with what it means, keeping its meaning", async (t) => {
   const repository = repositoryWith(t, { tracker: "beads", merge: "auto" });
@@ -196,6 +208,7 @@ test("config show prints each setting with where it comes from, and --json the s
     pushAfterMerge: { value: false, source: "default" },
     worktreeSetup: { value: null, source: "default" },
     worktreeFolder: { value: "~/.local/share/issues/worktrees", source: "default" },
+    startCommand: { value: 'claude "/issues:work <issueId>"', source: "default" },
     views: { value: { Bugs: VIEW_URL }, source: "entry" },
   });
 

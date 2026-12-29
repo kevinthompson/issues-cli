@@ -71,7 +71,7 @@ The settings live in `~/.config/issues/issues.json`, with one entry per reposito
 ```sh
 issues config show [--json]                 # each setting, and whether it's the repository's own, the top level's or the default
 issues config tracker linear <team>         # or: github [<owner/name>], or: beads
-issues config set <key> <value> [--all]     # approval, onApproval, waitForChecks, pushAfterMerge, worktreeSetup or worktreeFolder
+issues config set <key> <value> [--all]     # approval, onApproval, waitForChecks, pushAfterMerge, worktreeSetup, worktreeFolder or startCommand
 issues config clear <key> [--all]
 issues config views [--json]                # a Linear repository's saved views
 issues config view add <name> <url>
@@ -129,6 +129,14 @@ The folder `issues worktree` puts new worktrees under, each at `<worktreeFolder>
 
 ```json
 { "worktreeFolder": "~/worktrees" }
+```
+
+### `startCommand`
+
+The command that runs in a new tab when you start an issue in the [TUI](#the-tui), with `<issueId>` standing for the issue's ID. Set it at the top level for every repository, or in an entry for one repository, which overrides the top level's. This is the default:
+
+```json
+{ "startCommand": "claude \"/issues:work <issueId>\"" }
 ```
 
 ## Development

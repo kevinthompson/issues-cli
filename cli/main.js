@@ -2,7 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { text } from "node:stream/consumers";
 import { mainCheckout, repositoryRoot } from "../core/repository.js";
-import { approvalSettings, worktreeFolder } from "../core/trackers/setting.js";
+import { approvalSettings, startCommand, worktreeFolder } from "../core/trackers/setting.js";
 import { linearTeams } from "../core/trackers/linear.js";
 import { needsNewBranch, PRIORITIES, STATUSES } from "../core/issue.js";
 import { checkMerge, finishVerifiedMerge, mergeIssue, MergeRefusal } from "../core/merge.js";
@@ -39,7 +39,7 @@ Commands:
                            edit needs
   branch <id> [--json]     Print the branch an issue is worked on; refuse an issue an unfinished issue blocks
   setting <key>            Print one of the repository's settings, with its default applied: approval, onApproval,
-                           waitForChecks, pushAfterMerge or worktreeFolder
+                           waitForChecks, pushAfterMerge, worktreeFolder or startCommand
   config [show] [--json]   Print the repository's settings in issues.json, each with where it comes from: the
                            repository's entry, the top level or the default
   config tracker (linear <team> | github [<owner/name>] | beads)
@@ -48,8 +48,9 @@ Commands:
                            settings
   config set <key> <value> [--all]
                            Set approval (ask or auto), onApproval (merge or pull-request), waitForChecks or
-                           pushAfterMerge (true or false), worktreeSetup (a command) or worktreeFolder (a folder) in
-                           the repository's entry, which needs a tracker first; --all: at the top level, for every
+                           pushAfterMerge (true or false), worktreeSetup (a command), worktreeFolder (a folder) or
+                           startCommand (the command that starts an issue in a new tab, <issueId> standing for its
+                           ID) in the repository's entry, which needs a tracker first; --all: at the top level, for every
                            repository without its own, except worktreeSetup
   config clear <key> [--all]
                            Remove one of set's keys from the repository's entry, or the top level with --all, so the
@@ -231,6 +232,7 @@ const SETTINGS = {
   waitForChecks: approvalSettings,
   pushAfterMerge: approvalSettings,
   worktreeFolder: async (project) => ({ worktreeFolder: await worktreeFolder(project) }),
+  startCommand: async (project) => ({ startCommand: await startCommand(project) }),
 };
 
 async function setting([key]) {
