@@ -52,3 +52,24 @@ export function wrap(text, columns, maxLines = Infinity) {
   if (lines.length <= maxLines) return lines;
   return [...lines.slice(0, maxLines - 1), truncate(`${lines[maxLines - 1]}…`, room)];
 }
+
+export const drawn = (parts) => parts.map(([color, text]) => color(text)).join("");
+
+// Wraps [color, text] parts as `wrap` wraps their joined text, giving each line's own parts so that colors never cross
+// from one line to the next.
+export function wrapParts(parts, columns) {
+  const source = parts.map(([, text]) => text).join("");
+  const colors = parts.flatMap(([color, text]) => Array(text.length).fill(color));
+  let at = 0;
+  return wrap(source, columns).map((line) => {
+    const lineParts = [];
+    for (const codeUnit of line.split("")) {
+      while (codeUnit !== " " && source[at] === " ") at += 1;
+      const last = lineParts.at(-1);
+      if (last?.[0] === colors[at]) last[1] += codeUnit;
+      else lineParts.push([colors[at], codeUnit]);
+      at += 1;
+    }
+    return lineParts;
+  });
+}

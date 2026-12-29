@@ -336,7 +336,7 @@ test("an agent's activity follows its session without reloading the issues", asy
   assert.match(screen(), /#1 +● waiting$/m);
   assert.equal(lists, 1);
   await panel.press("enter");
-  assert.match(screen(), /^● waiting$/m);
+  assert.match(screen(), /^Agent +● waiting$/m);
   agents = new Map();
   await panel.tick();
   assert.doesNotMatch(screen(), /●/);

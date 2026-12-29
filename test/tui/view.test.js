@@ -232,32 +232,70 @@ test("a pane too narrow to line up the hints splits only those wider than it", (
   ]);
 });
 
-const factLines = (fields, columns) => {
+const propertyLines = (fields, columns) => {
   const opened = issue("#1", { title: "Title", body: "Body", ...fields });
   const lines = render(state({ detail: { issueId: "#1", issue: opened } }), { columns, rows: 40 }).lines;
   const texts = lines.map(({ text }) => text);
-  const titleEnd = texts.findIndex((text) => plain([text]) === "Title") + 2;
-  return texts.slice(titleEnd, texts.indexOf("Body") - 1);
+  const headingAt = (name) => texts.indexOf(`\x1b[2m${name}\x1b[0m`);
+  return texts.slice(headingAt("PROPERTIES") + 1, headingAt("DESCRIPTION") - 1);
 };
 
-test("an open issue's facts line up after the longest name shown, with dim names and normal values", () => {
-  assert.deepEqual(factLines({ assignee: "Sam", blocks: ["#3", "#4"] }, 36), [
-    "\x1b[2mStatus\x1b[0m   Todo",
+test("an open issue's properties line up after the longest name shown, with dim names and colored icons and IDs", () => {
+  assert.deepEqual(propertyLines({ assignee: "Sam", blocks: ["#3", "#4"] }, 36), [
+    "\x1b[2mStatus\x1b[0m   \x1b[36m○\x1b[0m Todo",
     "\x1b[2mAssignee\x1b[0m Sam",
-    "\x1b[2mBlocks\x1b[0m   #3, #4",
+    "\x1b[2mBlocking\x1b[0m \x1b[34m#3\x1b[0m, \x1b[34m#4\x1b[0m",
   ]);
-  assert.equal(plain(factLines({ blockedBy: ["#2"] }, 36)), "Status     Todo\nBlocked by #2");
+  assert.equal(plain(propertyLines({ blockedBy: ["#2"] }, 36)), "Status     ○ Todo\nBlocked by #2");
 });
 
-test("a fact's value that wraps continues where the value starts", () => {
+test("an open issue shows its ID above its title, then every property it has a value for", () => {
+  const opened = issue("#1", {
+    title: "Title",
+    status: "in-progress",
+    priority: 2,
+    creator: "Kevin",
+    branch: "1-title",
+    body: "Body",
+    comments: [{ author: "Sam", created: "2026-01-02", body: "Reply" }],
+  });
+  const agents = new Map([["1-title", { activity: "working" }]]);
+  const { lines } = render(state({ agents, detail: { issueId: "#1", issue: opened } }), { columns: 36, rows: 40 });
+  assert.deepEqual(
+    plain(lines.map(({ text }) => text))
+      .split("\n")
+      .slice(2, 19),
+    [
+      "#1",
+      "Title",
+      "",
+      "PROPERTIES",
+      "Status     ◐ In progress",
+      "Agent      ● working",
+      "Priority   ▂▄▆ High",
+      "Created by Kevin",
+      "Branch     1-title",
+      "",
+      "DESCRIPTION",
+      "Body",
+      "",
+      "COMMENTS",
+      "Sam · 2026-01-02",
+      "Reply",
+      "",
+    ],
+  );
+});
+
+test("a property's value that wraps continues where the value starts", () => {
   assert.equal(
-    plain(factLines({ labels: ["design", "content", "界界"] }, 16)),
-    ["Status Todo", "Labels design,", "       content,", "       界界"].join("\n"),
+    plain(propertyLines({ labels: ["design", "content", "界界"] }, 16)),
+    ["Status ○ Todo", "Labels design,", "       content,", "       界界"].join("\n"),
   );
 });
 
 test("a pane too narrow for a value beside the longest name puts values under their names", () => {
-  assert.equal(plain(factLines({ blockedBy: ["#12", "#345"] }, 12)), "Status\nTodo\nBlocked by\n#12, #345");
+  assert.equal(plain(propertyLines({ blockedBy: ["#12", "#345"] }, 12)), "Status\n○ Todo\nBlocked by\n#12, #345");
 });
 
 const bodyLines = (body, columns) => {

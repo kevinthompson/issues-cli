@@ -5,7 +5,7 @@ import { PRIORITIES, STATUS_LABELS, waitingIssues } from "../../core/issue.js";
 import { listedGroups, shownLeftovers } from "./groups.js";
 import { setupOptions, trackerName } from "./setup.js";
 import { blue, bold, cyan, dim, green, magenta, normal, red, RESET, style, yellow } from "./styles.js";
-import { clean, truncate, width, wrap } from "./text.js";
+import { clean, drawn, truncate, width, wrap, wrapParts } from "./text.js";
 
 const UNDERLINED = "4";
 const INVERSE = "7";
@@ -27,8 +27,6 @@ const HEADING = /^#{1,6} /;
 const LIST_ITEM = /^( *)([-*+]|\d+[.)]) +(.*)$/;
 const CHECKBOX = /^\[([ xX])\](?: +|$)/;
 const OPENING_FENCE = /^ *(?:(?:[-*+]|\d+[.)]) +)?(`{3,}(?!.*`)|~{3,})/;
-
-const priorityLabel = ({ priority }) => (priority ? PRIORITIES[priority] : "");
 
 const STATUS_ICONS = {
   triage: { icon: "◇", color: magenta },
@@ -187,15 +185,51 @@ function markdownLines(markdown, columns) {
     });
 }
 
-function factRows(facts, columns) {
-  const valueStart = widest(facts.map(([name]) => name)) + 1;
+const statusParts = ({ status }) => {
+  const { icon, color } = statusIcon(status);
+  return [
+    [color, icon],
+    [normal, ` ${STATUS_LABELS[status] ?? clean(status)}`],
+  ];
+};
+
+const priorityParts = (issue) =>
+  issue.priority
+    ? [
+        [PRIORITY_COLORS[issue.priority] ?? normal, priorityBars(issue)],
+        [normal, ` ${PRIORITIES[issue.priority]}`],
+      ]
+    : [];
+
+const textParts = (text) => (text ? [[normal, clean(text)]] : []);
+
+const idParts = (ids) => (ids ?? []).flatMap((id, index) => [...(index ? [[normal, ", "]] : []), [blue, clean(id)]]);
+
+const propertiesOf = (issue, activity) =>
+  [
+    ["Status", statusParts(issue)],
+    ["Agent", activity ? [[ACTIVITY_COLORS[activity], activityLabel(activity)]] : []],
+    ["Priority", priorityParts(issue)],
+    ["Created by", textParts(issue.creator)],
+    ["Assignee", textParts(issue.assignee)],
+    ["Labels", textParts(issue.labels.join(", "))],
+    ["Blocked by", idParts(issue.blockedBy)],
+    ["Blocking", idParts(issue.blocks)],
+    ["Branch", textParts(issue.branch)],
+  ].filter(([, value]) => value.length);
+
+function propertyRows(properties, columns) {
+  const valueStart = widest(properties.map(([name]) => name)) + 1;
   const valueColumns = columns - valueStart;
   if (valueColumns < MIN_VALUE_COLUMNS) {
-    return facts.flatMap(([name, value]) => [...wrap(name, columns).map(dim), ...wrap(clean(value), columns)]);
+    return properties.flatMap(([name, value]) => [
+      ...wrap(name, columns).map(dim),
+      ...wrapParts(value, columns).map(drawn),
+    ]);
   }
-  return facts.flatMap(([name, value]) =>
-    wrap(clean(value), valueColumns).map((text, index) =>
-      index ? `${padTo("", valueStart)}${text}` : `${dim(name)}${padTo(name, valueStart)}${text}`,
+  return properties.flatMap(([name, value]) =>
+    wrapParts(value, valueColumns).map((parts, index) =>
+      index ? `${padTo("", valueStart)}${drawn(parts)}` : `${dim(name)}${padTo(name, valueStart)}${drawn(parts)}`,
     ),
   );
 }
@@ -203,29 +237,23 @@ function factRows(facts, columns) {
 function detailContent({ detail, agents }, columns) {
   if (!detail.issue) return { lines: message("Loading issue…", columns) };
   const { issue } = detail;
-  const issueActivity = agents.get(issue.branch)?.activity;
-  const facts = [
-    ["Status", STATUS_LABELS[issue.status] ?? issue.status],
-    ["Priority", priorityLabel(issue)],
-    ["Assignee", issue.assignee],
-    ["Labels", issue.labels.join(", ")],
-    ["Blocked by", issue.blockedBy.join(", ")],
-    ["Blocks", issue.blocks?.join(", ")],
-  ].filter(([, value]) => value);
-  const comments = (issue.comments ?? []).flatMap((comment) => [
-    line(),
+  const sectionHeading = (name) => line(dim(truncate(name.toUpperCase(), columns)));
+  const comments = (issue.comments ?? []).flatMap((comment, index) => [
+    ...(index ? [line()] : []),
     line(cyan(truncate(`${clean(comment.author)} · ${clean(comment.created).slice(0, 10)}`, columns))),
     ...markdownLines(comment.body, columns),
   ]);
   return {
     lines: [
+      line(blue(truncate(clean(issue.id), columns))),
       ...wrap(clean(issue.title), columns).map((text) => line(bold(text))),
       line(),
-      ...(issueActivity ? [line(ACTIVITY_COLORS[issueActivity](truncate(activityLabel(issueActivity), columns)))] : []),
-      ...factRows(facts, columns).map((text) => line(text)),
+      sectionHeading("Properties"),
+      ...propertyRows(propertiesOf(issue, agents.get(issue.branch)?.activity), columns).map((text) => line(text)),
       line(),
+      sectionHeading("Description"),
       ...markdownLines(issue.body || "No description", columns),
-      ...(comments.length ? [line(), line(bold("Comments")), ...comments] : []),
+      ...(comments.length ? [line(), sectionHeading("Comments"), ...comments] : []),
     ],
   };
 }
