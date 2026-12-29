@@ -2,17 +2,17 @@
 import { readFile } from "node:fs/promises";
 import { text } from "node:stream/consumers";
 import { mainCheckout, repositoryRoot } from "../core/repository.js";
-import { trackerFor } from "../core/trackers/index.js";
-import { approvalSettings, worktreeFolder } from "../core/trackers/setting.js";
-import { linearClient, linearTeams } from "../core/trackers/linear.js";
-import { checkGitHubLogin } from "../core/trackers/github.js";
-import { checkBeads, checkBeadsDatabase, checkBeadsInstalled, initializeBeads } from "../core/trackers/beads.js";
-import { isUnstarted, needsNewBranch, PRIORITIES, STATUSES } from "../core/issue.js";
+import { approvalSettings, startCommand, worktreeFolder } from "../core/trackers/setting.js";
+import { linearTeams } from "../core/trackers/linear.js";
+import { needsNewBranch, PRIORITIES, STATUSES } from "../core/issue.js";
 import { checkMerge, finishVerifiedMerge, mergeIssue, MergeRefusal } from "../core/merge.js";
 import { publishOpenIssue, publishScope, readSharedContext, touchChangedStamp } from "../core/shared-context.js";
-import { openWorktree } from "./worktree.js";
+import { AUTH_CHECKS, initializeMissingBeads } from "./auth.js";
+import { findIssue, findIssueToWork, listOpenIssues, Refusal, trackerOf } from "./issue-lookup.js";
+import { openIssueWorktree, openWorktree } from "./worktree.js";
 import { config, ConfigRefusal, ConfigUsageError } from "./config.js";
 import { finishedWork, finishInstructions } from "./finish.js";
+import { runTui } from "./tui/index.js";
 import {
   bodyHash,
   ChangeRefusal,
@@ -30,9 +30,14 @@ import {
 
 const PRIORITY_NAMES = PRIORITIES.map((name) => name.toLowerCase());
 
-const USAGE = `Usage: issues <command> [options]
+const USAGE = `Usage: issues [<command> [options]]
+
+Without a command, issues opens the TUI, as issues tui does, when its input and output are a terminal; otherwise it
+prints this help and exits with 2.
 
 Commands:
+  tui                      Open the issues panel in this terminal: list the repository's issues, read one, set its
+                           status, or choose the repository's tracker. Its footer shows its keys
   tracker [--json]         Print the tracker the repository's issues live in: its kind, name, Linear team or GitHub repository
   show <id> [--json]       Print an issue as the tracker reads it: title, status, labels, unfinished blockers, the
                            unfinished issues it blocks, branch, pull requests, body and comments (the first 100,
@@ -40,7 +45,7 @@ Commands:
                            edit needs
   branch <id> [--json]     Print the branch an issue is worked on; refuse an issue an unfinished issue blocks
   setting <key>            Print one of the repository's settings, with its default applied: approval, onApproval,
-                           waitForChecks, pushAfterMerge or worktreeFolder
+                           waitForChecks, pushAfterMerge, worktreeFolder or startCommand
   config [show] [--json]   Print the repository's settings in issues.json, each with where it comes from: the
                            repository's entry, the top level or the default
   config tracker (linear <team> | github [<owner/name>] | beads)
@@ -49,8 +54,9 @@ Commands:
                            settings
   config set <key> <value> [--all]
                            Set approval (ask or auto), onApproval (merge or pull-request), waitForChecks or
-                           pushAfterMerge (true or false), worktreeSetup (a command) or worktreeFolder (a folder) in
-                           the repository's entry, which needs a tracker first; --all: at the top level, for every
+                           pushAfterMerge (true or false), worktreeSetup (a command), worktreeFolder (a folder) or
+                           startCommand (the command that starts an issue in a new tab, <issueId> standing for its
+                           ID) in the repository's entry, which needs a tracker first; --all: at the top level, for every
                            repository without its own, except worktreeSetup
   config clear <key> [--all]
                            Remove one of set's keys from the repository's entry, or the top level with --all, so the
@@ -158,9 +164,6 @@ Options:
 const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
 
-// An answer the command refuses to give, printed as it is.
-class Refusal extends Error {}
-
 // A command run with arguments it doesn't take, which exits with the usage status.
 class UsageError extends Error {}
 
@@ -170,23 +173,13 @@ async function currentProject() {
   return { root, on: null };
 }
 
-async function currentTracker() {
-  const tracker = await trackerFor(await currentProject());
-  if (!tracker) throw new Error("this repository has no tracker; run /issues:config in Claude to choose one");
-  return tracker;
-}
+const currentTracker = async () => trackerOf(await currentProject());
 
 async function tracker(args) {
   const tracker = await currentTracker();
   const { kind, name, team = null, repo = null } = tracker;
   if (args.includes("--json")) console.log(JSON.stringify({ kind, name, team, repo }));
   else console.log([kind, name, team, repo].filter(Boolean).join("\t"));
-}
-
-async function foundIssue(id, tracker = null) {
-  const issue = await (tracker ?? (await currentTracker())).get(id);
-  if (!issue) throw new Refusal(`${id}: not found`);
-  return issue;
 }
 
 function issueText(issue, { prioritized }) {
@@ -218,7 +211,7 @@ async function show(args) {
   const [id, ...rest] = args.filter((arg) => arg !== "--json");
   if (!id || rest.length || id.startsWith("-")) throw new UsageError("show needs one issue ID");
   const tracker = await currentTracker();
-  const issue = await foundIssue(id, tracker);
+  const issue = await findIssue(tracker, id);
   console.log(
     args.includes("--json")
       ? JSON.stringify({ ...issue, bodyHash: bodyHash(issue.body) })
@@ -226,13 +219,7 @@ async function show(args) {
   );
 }
 
-// The trackers list only an issue's unfinished blockers, so any blocker left holds the work back.
-async function issueToWork(id) {
-  const issue = await foundIssue(id);
-  if (issue.blockedBy.length) throw new Refusal(`blocked by ${issue.blockedBy.join(", ")}`);
-  if (!issue.branch) throw new Refusal(`${issue.id}: has no branch`);
-  return issue;
-}
+const issueToWork = async (id) => findIssueToWork(await currentTracker(), id);
 
 async function branch(args) {
   const [id] = args.filter((arg) => !arg.startsWith("--"));
@@ -251,6 +238,7 @@ const SETTINGS = {
   waitForChecks: approvalSettings,
   pushAfterMerge: approvalSettings,
   worktreeFolder: async (project) => ({ worktreeFolder: await worktreeFolder(project) }),
+  startCommand: async (project) => ({ startCommand: await startCommand(project) }),
 };
 
 async function setting([key]) {
@@ -311,34 +299,12 @@ async function finish(args) {
   console.log(`\n${finishInstructions({ id, result: work.result })}`);
 }
 
-// Each tracker's check throws the SetupProblem it finds. Linear's client asks the API nothing until it's called.
-const AUTH_CHECKS = {
-  linear: linearClient,
-  github: checkGitHubLogin,
-  beads: async () => {
-    const { root, on } = await currentProject();
-    await checkBeads(await mainCheckout(root, on));
-  },
-};
-
-// Makes the main checkout's Beads database, leaving one that exists as it is.
-async function initializeMissingBeads() {
-  const { root, on } = await currentProject();
-  const main = await mainCheckout(root, on);
-  await checkBeadsInstalled(main);
-  const hasDatabase = await checkBeadsDatabase(main).then(
-    () => true,
-    () => false,
-  );
-  if (!hasDatabase) await initializeBeads(main);
-  await checkBeads(main);
-}
-
 async function auth([kind, ...rest]) {
-  if (kind === "beads" && rest.length === 1 && rest[0] === "--init") return initializeMissingBeads();
+  if (kind === "beads" && rest.length === 1 && rest[0] === "--init")
+    return initializeMissingBeads(await currentProject());
   const check = AUTH_CHECKS[kind];
   if (!check || rest.length) throw new UsageError(`auth needs one tracker: ${Object.keys(AUTH_CHECKS).join(", ")}`);
-  await check();
+  await check(currentProject);
 }
 
 async function teams(args) {
@@ -352,7 +318,7 @@ const MAX_SIMILAR_ISSUES = 10;
 
 async function context(searchWords) {
   const tracker = await currentTracker();
-  await AUTH_CHECKS[tracker.kind]();
+  await AUTH_CHECKS[tracker.kind](currentProject);
   const [labels, matches] = await Promise.all([tracker.labels?.() ?? null, tracker.search(searchWords)]);
   const similarIssues = matches.slice(0, MAX_SIMILAR_ISSUES).map(({ id, title, status }) => ({ id, title, status }));
   const { kind, name, team = null, repo = null } = tracker;
@@ -391,14 +357,11 @@ function listedScopeId(tracker, scopeId) {
   return tracker.scopes ? scopeId : undefined;
 }
 
-// The Backlog group, which trackers defer, still holds open issues, so they're listed too.
-const OPEN_GROUPS_TO_LOAD = new Set(["backlog"]);
-
 async function list(args) {
   const [scopeId, ...extra] = args.filter((arg) => !arg.startsWith("--"));
   if (extra.length) throw new UsageError("list takes at most one scope");
   const tracker = await currentTracker();
-  const issues = await tracker.list(listedScopeId(tracker, scopeId), OPEN_GROUPS_TO_LOAD);
+  const issues = await listOpenIssues(tracker, listedScopeId(tracker, scopeId));
   if (args.includes("--json")) console.log(JSON.stringify(issues));
   else for (const { id, status, title } of issues) console.log([id, status, title].join("\t"));
 }
@@ -438,7 +401,7 @@ async function publishOpen(args) {
     return;
   }
   if (rest[0].startsWith("-")) throw new UsageError(`publish-open: unexpected ${rest[0]}`);
-  const issue = await foundIssue(rest[0]);
+  const issue = await findIssue(await currentTracker(), rest[0]);
   const { root } = await currentProject();
   await publishOpenIssue(root, issue, source);
   console.log(`Published ${issue.id} as open in ${root}`);
@@ -476,26 +439,12 @@ function worktreeOptions(args) {
   return options;
 }
 
-async function startBeforeOpening(issue) {
-  try {
-    await startIssue(await currentTracker(), issue.id);
-    console.error(`Started ${issue.id}`);
-  } catch (error) {
-    console.error(`issues: couldn't mark ${issue.id} in progress: ${error.message}; opening its worktree anyway`);
-  }
-}
-
-async function issueWorktreeBranch(id) {
-  const issue = await issueToWork(id);
-  console.error(`${issue.id} is on ${issue.branch}`);
-  if (isUnstarted(issue)) await startBeforeOpening(issue);
-  return { branch: issue.branch, isNew: needsNewBranch(issue) };
-}
-
 async function worktree(args) {
   const options = worktreeOptions(args);
-  const { branch, isNew } = options.id ? await issueWorktreeBranch(options.id) : options;
-  const { path, created } = await openWorktree({ cwd: process.cwd(), branch, isNew });
+  const cwd = process.cwd();
+  const { path, created } = options.id
+    ? await openIssueWorktree({ cwd, tracker: await currentTracker(), id: options.id })
+    : await openWorktree({ cwd, branch: options.branch, isNew: options.isNew });
   console.log(options.json ? JSON.stringify({ path, created }) : `cd ${path}`);
 }
 
@@ -738,7 +687,13 @@ async function comment(args) {
   console.log(`Commented on ${issue.id}`);
 }
 
+async function tui(args) {
+  if (args.length) throw new UsageError("tui takes no arguments");
+  await runTui();
+}
+
 const COMMANDS = {
+  tui,
   tracker,
   show,
   branch,
@@ -770,7 +725,9 @@ const COMMANDS = {
 
 const HELP_FLAGS = ["-h", "--help"];
 
-export async function main([command, ...args]) {
+const isInTerminal = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
+
+export async function main([command = isInTerminal() ? "tui" : undefined, ...args]) {
   if (HELP_FLAGS.includes(command) || HELP_FLAGS.includes(args[0])) {
     console.log(USAGE);
     return 0;

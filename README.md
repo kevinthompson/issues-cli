@@ -26,6 +26,7 @@ Clients pin a version with a GitHub tag rather than the npm registry, `"issues-c
 - `issues-cli`: the trackers, issue rules, merging, worktrees and shared context (`core/index.js`);
 - `issues-cli/host`: `setHost`, which a client calls with its own host before using the modules above (`core/host.js` describes a host);
 - `issues-cli/node-host`: the host the CLI runs on, for this computer;
+- `issues-cli/tui`: `runTui`, which starts the [TUI](#the-tui) connected to a terminal app;
 - `issues-cli/cli` and `issues-cli/bin/issues`: the CLI itself, for a client that bundles it.
 
 ## Commands
@@ -34,6 +35,7 @@ Run the commands in any checkout of a repository. `issues --help` describes each
 
 | Command                                                     | What it does                                                                                        |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `tui`                                                       | Open the issues panel (see [The TUI](#the-tui)).                                                    |
 | `tracker`                                                   | Print the tracker the repository's issues live in.                                                  |
 | `show <id>`                                                 | Print an issue: title, status, labels, blockers, branch, pull requests and body.                    |
 | `branch <id>`                                               | Print the branch an issue is worked on.                                                             |
@@ -49,6 +51,57 @@ Run the commands in any checkout of a repository. `issues --help` describes each
 | `worktree <id>`, `worktree --branch <branch>`               | Create or reuse the worktree on an issue's or a branch's branch and print `cd <path>`.              |
 | `merge <id>`, `merge --check <id>`, `merge --verified <id>` | Merge an issue's branch into main and mark the issue done, or check it would merge.                 |
 | `finish <id>`                                               | Check an issue's work is finished: nothing uncommitted, and its branch merged or in a pull request. |
+
+## The TUI
+
+`issues tui`, or just `issues`, opens an issues panel in the terminal. It lists the repository's open issues and refreshes every minute, and whenever `issues` changes an issue. In a repository with no tracker, it offers to set one up: choose Linear and a team, GitHub Issues or Beads.
+
+| Key                | Action                                                     |
+| ------------------ | ---------------------------------------------------------- |
+| `↑` `↓` or `k` `j` | Select an issue, or scroll an open one                     |
+| `enter` or a click | Open the issue                                             |
+| `esc`              | Go back                                                    |
+| `s`                | Set the issue's status                                     |
+| `w`                | Open the issue's agent, or start it (needs a terminal app) |
+| `r`                | Refresh                                                    |
+| `q`                | Close the panel                                            |
+
+An issue whose worktree has a [Claude Code](https://code.claude.com) session in it shows `● working`, or `● waiting` when a background session is waiting for you. While an issue is open, it's published as `publish-open` does. Quitting while an action is running gives the terminal back at once, and the process ends when the action is done.
+
+### Connecting it to a terminal app
+
+By itself, the TUI stays on the repository it was started in and doesn't offer `w`, which needs tabs. A program that wraps it for a terminal app supplies an adapter:
+
+```js
+import { runTui } from "issues-cli/tui";
+
+await runTui({
+  folder: "/path/to/repository",
+  adapter: {
+    async openTab({ name, folder, command }) {},
+    async focusTab({ name, folder }) {},
+    async isShowing() {},
+    async folderToFollow() {},
+  },
+});
+```
+
+`runTui` takes over the terminal and ends the process when the TUI closes. It rejects when stdin or stdout isn't a terminal. Its options are all optional:
+
+- `folder`: the folder whose repository to show first, the current folder by default.
+- `command`: the shell command a started issue's tab runs, with `<issueId>` standing for the issue's ID. Without it, the repository's [`startCommand`](#startcommand) setting applies.
+- `adapter`: the terminal app's actions. An adapter has all four:
+
+| Action                               | What it does                                                                                                                                                                                                  |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openTab({ name, folder, command })` | Opens and focuses a tab called `name` that runs `command`, an array of a program and its arguments, in `folder`.                                                                                              |
+| `focusTab({ name, folder })`         | Focuses an open tab called `name`, or any tab when `name` is null, with a terminal in `folder` or a folder inside it. Resolves to `true`, or `false` when there's none. The TUI's own terminal doesn't count. |
+| `isShowing()`                        | Resolves to whether the TUI's tab is the one showing. The TUI refreshes and publishes only while it is.                                                                                                       |
+| `folderToFollow()`                   | Resolves to the folder whose repository to show, such as the focused terminal's, or `null` to stay on the current one.                                                                                        |
+
+The TUI calls `isShowing` and `folderToFollow` every two seconds. When an action rejects, the TUI shows the error's message and keeps running.
+
+With an adapter, `w` opens the issue's Claude Code session: a background session in a new tab that attaches to it, or an interactive one by focusing its tab. When there's no session, `w` asks before starting the issue, which marks it in progress and opens its worktree in a new tab running the start command. An issue that already has a tab gets that tab focused.
 
 ## Configuration
 
@@ -71,7 +124,7 @@ The settings live in `~/.config/issues/issues.json`, with one entry per reposito
 ```sh
 issues config show [--json]                 # each setting, and whether it's the repository's own, the top level's or the default
 issues config tracker linear <team>         # or: github [<owner/name>], or: beads
-issues config set <key> <value> [--all]     # approval, onApproval, waitForChecks, pushAfterMerge, worktreeSetup or worktreeFolder
+issues config set <key> <value> [--all]     # approval, onApproval, waitForChecks, pushAfterMerge, worktreeSetup, worktreeFolder or startCommand
 issues config clear <key> [--all]
 issues config views [--json]                # a Linear repository's saved views
 issues config view add <name> <url>
@@ -129,6 +182,14 @@ The folder `issues worktree` puts new worktrees under, each at `<worktreeFolder>
 
 ```json
 { "worktreeFolder": "~/worktrees" }
+```
+
+### `startCommand`
+
+The command that runs in a new tab when you start an issue in the [TUI](#the-tui), with `<issueId>` standing for the issue's ID. Set it at the top level for every repository, or in an entry for one repository, which overrides the top level's. This is the default:
+
+```json
+{ "startCommand": "claude \"/issues:work <issueId>\"" }
 ```
 
 ## Development
